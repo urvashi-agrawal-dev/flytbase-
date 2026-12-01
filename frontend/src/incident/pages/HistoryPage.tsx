@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
+import { config } from '../../config';
 import { useTelemetryStore } from '../../store/telemetry.store';
 import { incidentApi } from '../api';
 import { serverClock } from '../clock';
@@ -78,7 +79,7 @@ export function HistoryPage() {
         <div className="ir-card">
           <h1>Incident not available</h1>
           <p>{failed ?? 'Open it from the incident list.'}</p>
-          <Link to="/incidents">Incident list</Link>
+          {config.apiUrl !== '' && <Link to="/incidents">Incident list</Link>}
         </div>
       </main>
     );

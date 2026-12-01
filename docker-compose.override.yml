@@ -14,6 +14,8 @@
 
 services:
   backend:
+    environment:
+      FRONTEND_URL: http://frontend:5173
     develop:
       watch:
         - path: ./backend/src
@@ -48,7 +50,7 @@ services:
     build:
       target: dev
     ports: !override
-      - "4010:5173"
+      - "${OPERATOR_BIND:-127.0.0.1}:4010:5173"
     develop:
       watch:
         - path: ./frontend/src

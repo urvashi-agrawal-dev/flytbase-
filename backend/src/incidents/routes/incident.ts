@@ -16,7 +16,7 @@ function pageParams(req: Request): { before?: number; limit: number } {
 }
 
 /** Everything here needs a session token for exactly this incident. */
-export function incidentRouter(svc: IncidentService, media: MediaStore): Router {
+export function incidentRouter(svc: IncidentService, media: MediaStore, guestUrl: string): Router {
   const r = Router({ mergeParams: true });
 
   const authorize = (req: Request, res: Response, next: NextFunction) => {
@@ -25,6 +25,7 @@ export function incidentRouter(svc: IncidentService, media: MediaStore): Router 
     // Same answer whether or not the other incident exists.
     if (actor.incidentId !== req.params.id) throw new ApiError(403, 'forbidden', 'you do not have access to this incident');
     res.locals.actor = actor;
+    res.locals.token = token;
     next();
   };
   r.use(authorize);
@@ -59,10 +60,18 @@ export function incidentRouter(svc: IncidentService, media: MediaStore): Router 
   });
 
   r.get('/invitations', (_req, res) => void res.json({ invitations: svc.listInvitations(actorOf(res)) }));
-  r.post('/invitations', (req, res) => void res.status(201).json(svc.createInvitation(actorOf(res), req.body ?? {})));
+  r.post('/invitations', (req, res) => void res.status(201).json({ ...svc.createInvitation(actorOf(res), req.body ?? {}), guestUrl }));
   r.delete('/invitations/:iid', (req, res) => {
     svc.revokeInvitation(actorOf(res), req.params.iid, req.query.removeParticipants === '1');
     res.json({ ok: true });
+  });
+
+  r.post('/drones/:did/whep', express.text({ type: 'application/sdp', limit: '64kb' }), (req, res, next) => {
+    void (async () => {
+      if (typeof req.body !== 'string' || !req.body) throw badRequest('an SDP offer is required');
+      const answer = await svc.openVideo(res.locals.token as string, req.params.did, req.body);
+      res.status(201).type('application/sdp').send(answer);
+    })().catch(next);
   });
 
   r.post('/media', express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }), (req, res, next) => {

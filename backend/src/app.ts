@@ -8,6 +8,8 @@ import { controlRouter } from './control/router.js';
 import { FaultController } from './control/faults.js';
 import { SimClient } from './control/sim-client.js';
 import { VideoController } from './control/video.js';
+import { createGateway } from './gateway.js';
+import { originAllowed } from './socket/origin.js';
 import { RetainedStore } from './socket/retained.js';
 import { attachSocket } from './socket/server.js';
 import { attachIncidents, type IncidentOptions } from './incidents/index.js';
@@ -22,6 +24,7 @@ export interface AppOptions {
   videoWhepPublicUrl: string;
   videoSampleFiles: string[];
   incidents: IncidentOptions;
+  frontendUrl: string;
 }
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -99,11 +102,17 @@ export function createApp(opts: AppOptions) {
     }
   });
 
+  // CORS alone still lets another site send simple requests; those must not reach flight control.
+  app.use('/api/control', (req, res, next) => {
+    if (!originAllowed(req, opts.corsOrigin)) return void res.status(403).json({ error: 'this page may not control drones' });
+    next();
+  });
   app.use('/api/control', controlRouter(sim, video, faults));
 
   incidents = attachIncidents(opts.incidents, {
     app,
-    io: hub.io,
+    httpServer,
+    corsOrigin: opts.corsOrigin,
     refused: () => faults?.socketRefused() ?? false,
     videoReady: () => video.readyPaths(),
   });
@@ -112,5 +121,7 @@ export function createApp(opts: AppOptions) {
   app.use('/dashboard', express.static(publicDir));
   app.get('/', (_req, res) => res.redirect('/dashboard'));
 
-  return { app, httpServer, io: hub.io, publish: hub.publish, sim, video, retained, faults, incidents };
+  const gateway = createGateway({ guestApi: incidents.guestApi, io: incidents.io, frontendUrl: opts.frontendUrl });
+
+  return { app, httpServer, gateway, io: hub.io, publish: hub.publish, sim, video, retained, faults, incidents };
 }

@@ -21,7 +21,7 @@ automatically. The defaults work.
 ## Control API
 
 Everything the control panel does is a plain HTTP call under
-`http://localhost:4000/api`. No auth. Scripts can use the same calls.
+`http://localhost:4000/api`. No auth, so the port is bound to this machine and other websites are refused (see [incidents.md](incidents.md#security)). Scripts can use the same calls.
 
 | Method | Path | Body | Purpose |
 |---|---|---|---|

@@ -1,7 +1,8 @@
+import { createServer } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { io as ioc, type Socket } from 'socket.io-client';
-import { DEFAULT_FRESHNESS, DEVICES_TOPIC, topic } from '@cockpit/protocol';
+import { DEFAULT_FRESHNESS, DEVICES_TOPIC, INCIDENT_SOCKET_PATH, topic } from '@cockpit/protocol';
 import type { ActionAck, ActionRequest, ChatMessage, IncidentAction, IncidentSnapshot, Participant, SessionGrant, TimelineEvent } from '@cockpit/protocol';
 import { createApp } from '../src/app';
 import { hashToken } from '../src/incidents/tokens';
@@ -9,6 +10,7 @@ import { hashToken } from '../src/incidents/tokens';
 const KEY = 'test-key';
 let app: ReturnType<typeof createApp>;
 let baseUrl = '';
+let gatewayUrl = '';
 const sockets: Socket[] = [];
 
 const DEVICES = [
@@ -18,21 +20,43 @@ const DEVICES = [
   { id: 'drone-2', type: 'drone', name: 'Drone 2', dockId: 'dock-2' },
 ];
 
+/** Stands in for MediaMTX and for the web app's file server. */
+const videoCalls: string[] = [];
+let holdAnswer: Promise<void> | null = null;
+const fakeVideo = createServer((req, res) => {
+  videoCalls.push(`${req.method} ${req.url}`);
+  void (async () => {
+    if (req.method === 'POST' && req.url?.endsWith('/whep')) {
+      await holdAnswer;
+      res.writeHead(201, { location: `${req.url}/resource-${videoCalls.length}`, 'content-type': 'application/sdp' }).end('v=0 answer');
+    } else if (req.headers.host !== 'localhost') res.writeHead(403).end(); // like the Vite dev server
+    else if (req.url === '/config.js') res.writeHead(200).end("window.__config = { apiUrl: 'http://localhost:4000', whepUrl: 'http://localhost:8889' };");
+    else res.writeHead(200, { 'content-type': 'text/html' }).end(`file ${req.url}`);
+  })();
+});
+
 beforeAll(async () => {
+  await new Promise<void>((r) => fakeVideo.listen(0, '127.0.0.1', r));
+  const va = fakeVideo.address();
+  const whepUrl = `http://127.0.0.1:${typeof va === 'object' && va ? va.port : 0}`;
   app = createApp({
     simSharedSecret: 's',
     simUrl: 'http://127.0.0.1:1',
-    corsOrigin: ['*'],
+    corsOrigin: ['http://cockpit.example'],
     orgId: 'flytbase',
     videoApiUrl: 'http://127.0.0.1:1',
     videoRtspInternal: '',
     videoWhepPublicUrl: 'http://localhost:8889',
     videoSampleFiles: ['/a.mp4'],
-    incidents: { dataDir: ':memory:', operatorKey: KEY, freshness: DEFAULT_FRESHNESS, presenceGraceMs: 150 },
+    incidents: { dataDir: ':memory:', operatorKey: KEY, freshness: DEFAULT_FRESHNESS, presenceGraceMs: 150, guestUrl: 'https://guest.example', whepInternalUrl: whepUrl },
+    frontendUrl: whepUrl,
   });
   await new Promise<void>((r) => app.httpServer.listen(0, r));
   const addr = app.httpServer.address();
   baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+  await new Promise<void>((r) => app.gateway.listen(0, r));
+  const ga = app.gateway.address();
+  gatewayUrl = `http://127.0.0.1:${typeof ga === 'object' && ga ? ga.port : 0}`;
   app.publish({ topic: DEVICES_TOPIC, payload: DEVICES });
 });
 
@@ -42,6 +66,9 @@ afterEach(() => {
 
 afterAll(() => {
   app.incidents.close();
+  app.incidents.io.close();
+  app.gateway.close();
+  fakeVideo.close();
   app.io.close();
   app.httpServer.close();
 });
@@ -81,7 +108,7 @@ async function joinAs(token: string, displayName = `Guest ${++guestNo}`): Promis
 }
 
 async function connect(token: string): Promise<{ socket: Socket; snapshot: IncidentSnapshot }> {
-  const socket = ioc(`${baseUrl}/incident`, { auth: { token }, transports: ['websocket'], reconnection: false, forceNew: true });
+  const socket = ioc(`${baseUrl}/incident`, { path: INCIDENT_SOCKET_PATH, auth: { token }, transports: ['websocket'], reconnection: false, forceNew: true });
   sockets.push(socket);
   const snapshot = await new Promise<IncidentSnapshot>((resolve, reject) => {
     socket.once('snapshot', resolve);
@@ -521,5 +548,197 @@ describe('media', () => {
     expect((await post(Buffer.from('<html><script>alert(1)</script></html>'))).status).toBe(415);
     expect((await post(Buffer.alloc(0))).status).toBe(400);
     expect((await post(Buffer.concat([PNG, Buffer.alloc(26 * 1024 * 1024)]))).status).toBe(413);
+  });
+});
+
+describe('drone video', () => {
+  const offer = (s: SessionGrant, drone: string, token = s.token) =>
+    http().post(`/api/incidents/${s.incidentId}/drones/${drone}/whep`).set(bearer(token)).set('content-type', 'application/sdp').send('v=0 offer');
+  const deleted = (drone: string) => videoCalls.filter((c) => c.startsWith(`DELETE /${drone}/whep/`)).length;
+
+  it('plays assigned drones only, and never reveals the stream address', async () => {
+    app.publish({ topic: topic('flytbase', 'drone-1', 'video'), payload: { enabled: true, url: 'http://localhost:8889/drone-1/whep' } });
+    const chief = await createIncident(['drone-1']);
+    const guest = await joinAs((await invite(chief)).token);
+    const ok = await offer(guest, 'drone-1');
+    expect(ok.status).toBe(201);
+    expect(ok.text).toBe('v=0 answer');
+    expect(ok.headers.location).toBeUndefined();
+    expect((await offer(guest, 'drone-2')).status).toBe(404);
+    expect((await offer(guest, '..%2Fdrone-2')).status).toBe(404);
+    expect((await offer(guest, 'drone-1', 'bad-token')).status).toBe(401);
+    const other = await createIncident(['drone-1']);
+    expect((await offer(other, 'drone-1', guest.token)).status).toBe(403);
+    const g = await connect(guest.token);
+    expect(g.snapshot.telemetry['drone-1'].video?.payload).toEqual({ enabled: true, url: null });
+    const seen = collect<{ attribute: string; sample: { payload: { url: unknown } } }>(g.socket, 'telemetry');
+    app.publish({ topic: topic('flytbase', 'drone-1', 'video'), payload: { enabled: true, url: 'http://localhost:8889/drone-1/whep' } });
+    await until(() => seen.length > 0);
+    expect(JSON.stringify(seen)).not.toContain('8889');
+  });
+
+  it('ends playback when access ends', async () => {
+    const chief = await createIncident(['drone-1', 'drone-2']);
+    const { token } = await invite(chief);
+    const [a, b] = [await joinAs(token), await joinAs(token)];
+    await offer(a, 'drone-1');
+    await offer(b, 'drone-2');
+    const [one, two] = [deleted('drone-1'), deleted('drone-2')];
+    await http().delete(`/api/incidents/${chief.incidentId}/participants/${a.participantId}`).set(bearer(chief.token));
+    await until(() => deleted('drone-1') === one + 1);
+    expect(deleted('drone-2')).toBe(two);
+    await http().put(`/api/incidents/${chief.incidentId}/drones`).set(bearer(chief.token)).send({ droneIds: ['drone-1'] });
+    await until(() => deleted('drone-2') === two + 1);
+    expect((await offer(b, 'drone-2')).status).toBe(404);
+    await offer(b, 'drone-1');
+    await http().post(`/api/incidents/${chief.incidentId}/close`).set(bearer(chief.token));
+    await until(() => deleted('drone-1') === one + 2);
+    expect((await offer(chief, 'drone-1')).status).toBe(409);
+  });
+
+  it('refuses when access ends while the video server is answering', async () => {
+    const chief = await createIncident(['drone-1']);
+    const guest = await joinAs((await invite(chief)).token);
+    let release: () => void = () => undefined;
+    holdAnswer = new Promise((r) => (release = r));
+    const before = videoCalls.length;
+    const pending = offer(guest, 'drone-1').then((r) => r);
+    await until(() => videoCalls.length > before);
+    await http().delete(`/api/incidents/${chief.incidentId}/participants/${guest.participantId}`).set(bearer(chief.token));
+    release();
+    holdAnswer = null;
+    expect((await pending).status).toBe(401);
+  });
+});
+
+describe('drone assignment', () => {
+  it('adds and removes drones for everyone while the incident runs', async () => {
+    app.publish({ topic: topic('flytbase', 'drone-2', 'battery'), payload: { percent: 64 } });
+    const chief = await createIncident(['drone-1']);
+    const guest = await joinAs((await invite(chief)).token);
+    const g = await connect(guest.token);
+    const devices = collect<Array<{ id: string }>>(g.socket, 'devices');
+    const seen = collect<{ deviceId: string; attribute: string }>(g.socket, 'telemetry');
+    const set = (droneIds: string[], t = chief.token) => http().put(`/api/incidents/${chief.incidentId}/drones`).set(bearer(t)).send({ droneIds });
+    expect((await set(['drone-1'], guest.token)).status).toBe(403);
+    expect((await set(['drone-9'])).status).toBe(400);
+    expect((await set(['drone-2'])).status).toBe(200);
+    await until(() => devices.length === 1 && seen.some((s) => s.deviceId === 'drone-2' && s.attribute === 'battery'));
+    expect(devices[0].map((d) => d.id).sort()).toEqual(['dock-2', 'drone-2']);
+    seen.length = 0;
+    app.publish({ topic: topic('flytbase', 'drone-1', 'battery'), payload: { percent: 1 } });
+    app.publish({ topic: topic('flytbase', 'drone-2', 'battery'), payload: { percent: 2 } });
+    await until(() => seen.length > 0);
+    await wait(40);
+    expect(seen.map((s) => s.deviceId)).toEqual(['drone-2']);
+  });
+});
+
+describe('guest gateway', () => {
+  const gw = () => request(gatewayUrl);
+
+  it('serves join, the incident API, the incident socket and the app', async () => {
+    const chief = await createIncident();
+    const inv = await http().post(`/api/incidents/${chief.incidentId}/invitations`).set(bearer(chief.token)).send({});
+    expect(inv.body.guestUrl).toBe('https://guest.example');
+    const joined = await gw().post('/api/join').send({ token: inv.body.token, displayName: 'Gate Guest' });
+    expect(joined.status).toBe(201);
+    expect((await gw().get(`/api/incidents/${chief.incidentId}/snapshot`).set(bearer(joined.body.token))).status).toBe(200);
+    const s = ioc(`${gatewayUrl}/incident`, { path: INCIDENT_SOCKET_PATH, auth: { token: joined.body.token }, transports: ['websocket'], reconnection: false, forceNew: true });
+    sockets.push(s);
+    expect(await new Promise((r) => s.once('snapshot', (x: IncidentSnapshot) => r(x.me.name)))).toBe('Gate Guest');
+    const page = await gw().get(`/join/${inv.body.token}`);
+    expect(page.text).toBe('file /index.html');
+    expect(page.headers['referrer-policy']).toBe('strict-origin');
+    expect(videoCalls.join()).not.toContain(inv.body.token);
+    expect((await gw().get('/assets/x.js')).text).toBe('file /assets/x.js');
+    expect((await gw().get('/config.js')).text).toContain("apiUrl: '', whepUrl: ''");
+  });
+
+  it('has no flight control, operator API, device list or dashboard', async () => {
+    for (const p of ['/api/control/state', '/api/control/fault', '/api/devices', '/api/health', '/api/operator/incidents', '/api/operator/verify']) {
+      expect((await gw().get(p).set('x-operator-key', KEY)).status).toBe(404);
+    }
+    for (const p of ['/api/control/command', '/api/control/sim', '/api/control/drones', '/api/control/video', '/api/control/fault']) {
+      expect((await gw().post(p).send({ deviceId: 'drone-1', type: 'takeoff', action: 'reset', kind: 'socket-kick' })).status).toBe(404);
+    }
+    expect((await gw().delete('/api/control/fault')).status).toBe(404);
+    for (const p of ['/', '/incidents', '/dashboard', '/anything/else', '/incidents/x/y/z']) expect((await gw().get(p)).text).toContain('Open the invitation link');
+    expect((await gw().post('/anything')).status).toBe(405);
+  });
+
+  it('has no cockpit, simulator or default namespace', async () => {
+    const attempt = (url: string, path: string, auth: object) =>
+      new Promise<string>((r) => {
+        const s = ioc(url, { path, auth, transports: ['websocket'], reconnection: false, forceNew: true, timeout: 400 });
+        sockets.push(s);
+        s.on('connect', () => r('connected'));
+        s.on('connect_error', () => r('refused'));
+      });
+    expect(await attempt(gatewayUrl, '/socket.io', {})).toBe('refused');
+    expect(await attempt(`${gatewayUrl}/sim`, '/socket.io', { secret: 's' })).toBe('refused');
+    expect(await attempt(gatewayUrl, INCIDENT_SOCKET_PATH, {})).toBe('refused');
+    expect(await attempt(`${gatewayUrl}/sim`, INCIDENT_SOCKET_PATH, { secret: 's' })).toBe('refused');
+  });
+});
+
+describe('other websites', () => {
+  const from = (origin: string) => ({ origin });
+
+  it('cannot use flight control, while the cockpit, dashboard and scripts can', async () => {
+    const post = (h: object) => http().post('/api/control/command').set(h as Record<string, string>).send({ deviceId: 'drone-1', type: 'takeoff' });
+    expect((await post(from('https://evil.example'))).status).toBe(403);
+    expect((await post(from('null'))).status).toBe(403);
+    expect((await http().post('/api/control/drones').set(from('https://evil.example')).set('content-type', 'text/plain').send('{}')).status).toBe(403);
+    // 502: allowed through to a simulator that is not running in this test.
+    expect((await post(from('http://cockpit.example'))).status).toBe(502);
+    expect((await post({})).status).toBe(502);
+    expect((await request(baseUrl).post('/api/control/command').set(from(baseUrl)).send({ deviceId: 'drone-1', type: 'takeoff' })).status).toBe(502);
+  });
+
+  it('cannot open the cockpit socket', async () => {
+    const attempt = (origin: string) =>
+      new Promise<string>((r) => {
+        const s = ioc(baseUrl, { transports: ['websocket'], reconnection: false, forceNew: true, extraHeaders: { origin } });
+        sockets.push(s);
+        s.on('connect', () => r('connected'));
+        s.on('connect_error', () => r('refused'));
+      });
+    expect(await attempt('https://evil.example')).toBe('refused');
+    expect(await attempt('http://cockpit.example')).toBe('connected');
+  });
+});
+
+describe('sessions', () => {
+  it('expire', async () => {
+    const chief = await createIncident();
+    const p = app.incidents.service.people.participant(chief.participantId)!;
+    const old = app.incidents.service.people.createSession(p, null, Date.now() - 2000, 1000);
+    expect((await http().get(`/api/incidents/${chief.incidentId}/snapshot`).set(bearer(old))).body.code).toBe('session_expired');
+    await expect(connect(old)).rejects.toThrow('session_expired');
+  });
+
+  it('lose access mid-connection, on HTTP, socket actions and uploads alike', async () => {
+    const chief = await createIncident();
+    const guest = await joinAs((await invite(chief)).token);
+    const g = await connect(guest.token);
+    // Revoked in the database only, so the open socket is still there to try.
+    app.incidents.service.people.revokeParticipantSessions(guest.participantId, Date.now());
+    expect(await act(g.socket, say('still in?'))).toMatchObject({ ok: false, code: 'session_revoked' });
+    expect(await new Promise<ActionAck>((r) => g.socket.emit('location', { lat: 1, lng: 1 }, r))).toMatchObject({ ok: false });
+    expect((await http().post(`/api/incidents/${chief.incidentId}/media`).set(bearer(guest.token)).set('content-type', 'image/png').send(Buffer.alloc(50))).status).toBe(401);
+  });
+
+  it('of a reviewer cannot change anything', async () => {
+    const chief = await createIncident();
+    await http().post(`/api/incidents/${chief.incidentId}/close`).set(bearer(chief.token));
+    const r = (await http().post(`/api/operator/incidents/${chief.incidentId}/session`).set('x-operator-key', KEY).send({ name: 'R' })).body as SessionGrant;
+    const s = await connect(r.token);
+    const at = { lat: 1, lng: 1 };
+    const tries: IncidentAction[] = [say('x'), { kind: 'marker', marker: { category: 'note', title: 'x', location: at } }, { kind: 'observation', text: 'x' }, { kind: 'group', name: 'g', memberIds: [chief.participantId] }];
+    for (const t of tries) expect(await act(s.socket, t)).toMatchObject({ ok: false, code: 'incident_closed' });
+    expect(await new Promise<ActionAck>((res) => s.socket.emit('location', at, res))).toMatchObject({ ok: false, code: 'incident_closed' });
+    for (const path of ['invitations', 'fleet']) expect((await http().get(`/api/incidents/${chief.incidentId}/${path}`).set(bearer(r.token))).status).toBe(403);
+    expect((await http().delete(`/api/incidents/${chief.incidentId}/participants/${chief.participantId}`).set(bearer(r.token))).status).toBe(403);
   });
 });

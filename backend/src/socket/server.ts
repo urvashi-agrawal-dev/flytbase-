@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
 import { CLIENT_EVENTS, SIM_EVENTS } from '@cockpit/protocol';
 import type { Command, CommandAck, PublishMessage } from '@cockpit/protocol';
+import { originAllowed } from './origin.js';
 import type { RetainedStore } from './retained.js';
 import type { FaultController } from '../control/faults.js';
 
@@ -26,8 +27,13 @@ export interface SocketHub {
 
 export function attachSocket(httpServer: HttpServer, deps: SocketDeps): SocketHub {
   const origin = deps.corsOrigin.includes('*') ? '*' : deps.corsOrigin;
-  // Short ping so a dead connection is noticed within about 16 s, not 45 s.
-  const io = new Server(httpServer, { cors: { origin }, pingInterval: 8000, pingTimeout: 8000 });
+  const io = new Server(httpServer, {
+    cors: { origin },
+    // CORS does not apply to WebSocket handshakes, so the origin is checked here.
+    allowRequest: (req, done) => done(null, originAllowed(req, deps.corsOrigin)),
+    // The incident socket shares this HTTP server on another path.
+    destroyUpgrade: false,
+  });
   let publishSeq = 0;
 
   const faults = () => deps.faults?.();

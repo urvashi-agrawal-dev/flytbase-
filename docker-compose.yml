@@ -16,18 +16,25 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     ports:
-      - "4000:4000"
+      # Operator port: no login on flight control, so it is reachable from this machine only.
+      - "${OPERATOR_BIND:-127.0.0.1}:4000:4000"
+      # Guest gateway: the only web port guests need.
+      - "${GUEST_BIND:-0.0.0.0}:4020:4020"
     environment:
       PORT: "4000"
       SIM_SHARED_SECRET: ${SIM_SHARED_SECRET:-sim-secret}
       SIM_URL: http://simulator:4100
-      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4010,http://127.0.0.1:4010}
       ORG_ID: ${ORG_ID:-flytbase}
       VIDEO_API_URL: http://video:9997
       VIDEO_RTSP_INTERNAL: rtsp://localhost:8554
       VIDEO_WHEP_PUBLIC_URL: ${WHEP_URL:-http://localhost:8889}
       VIDEO_AUTOSTART: ${VIDEO_AUTOSTART:-true}
       DATA_DIR: /data
+      GUEST_PORT: "4020"
+      GUEST_URL: ${GUEST_URL:-http://localhost:4020}
+      FRONTEND_URL: http://frontend:80
+      VIDEO_WHEP_INTERNAL_URL: http://video:8889
       OPERATOR_KEY: ${OPERATOR_KEY:-flytbase-operator}
       PRESENCE_GRACE_MS: ${PRESENCE_GRACE_MS:-20000}
       FRESHNESS_FAST_MS: ${FRESHNESS_FAST_MS:-}
@@ -67,9 +74,12 @@ services:
 
   video:
     build: ./video
+    environment:
+      # Address browsers use for video media; add this machine's LAN address for guests on other devices.
+      MTX_WEBRTCADDITIONALHOSTS: ${WEBRTC_HOSTS:-127.0.0.1}
     ports:
-      - "8554:8554"        # RTSP (VLC / ffplay)
-      - "8889:8889"        # WebRTC / WHEP (browser)
+      - "${OPERATOR_BIND:-127.0.0.1}:8554:8554"        # RTSP (VLC / ffplay)
+      - "${OPERATOR_BIND:-127.0.0.1}:8889:8889"        # WebRTC / WHEP (browser)
       - "8189:8189/udp"    # WebRTC media
       - "8189:8189/tcp"    # WebRTC media fallback
       - "127.0.0.1:9997:9997"  # MediaMTX API, loopback only, for a backend run with npm outside Docker
@@ -83,7 +93,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "4010:80"
+      - "${OPERATOR_BIND:-127.0.0.1}:4010:80"
     environment:
       API_URL: ${API_URL:-http://localhost:4000}
       WHEP_URL: ${WHEP_URL:-http://localhost:8889}

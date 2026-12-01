@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import { FATAL_AUTH_ERRORS, INCIDENT_CLIENT_EVENTS, INCIDENT_EVENTS, INCIDENT_NAMESPACE } from '@cockpit/protocol';
+import { FATAL_AUTH_ERRORS, INCIDENT_CLIENT_EVENTS, INCIDENT_EVENTS, INCIDENT_NAMESPACE, INCIDENT_SOCKET_PATH } from '@cockpit/protocol';
 import type {
   ActionAck,
   ActionRequest,
@@ -47,6 +47,7 @@ export class IncidentClient {
   connect(): void {
     const store = useIncidentStore;
     const socket = io(`${this.url}${INCIDENT_NAMESPACE}`, {
+      path: INCIDENT_SOCKET_PATH,
       auth: { token: this.session.token },
       reconnection: true,
       reconnectionDelay: 1000,

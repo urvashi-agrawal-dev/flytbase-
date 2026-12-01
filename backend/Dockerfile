@@ -7,5 +7,5 @@ RUN npm ci --omit=dev --workspace backend --workspace protocol
 COPY protocol protocol
 COPY backend backend
 WORKDIR /app/backend
-EXPOSE 4000
+EXPOSE 4000 4020
 CMD ["npx", "tsx", "src/index.ts"]

@@ -18,7 +18,8 @@ beforeAll(async () => {
     videoRtspInternal: 'rtsp://localhost:8554',
     videoWhepPublicUrl: 'http://localhost:8889',
     videoSampleFiles: ['/samples/sample-1.mp4', '/samples/sample-2.mp4'],
-    incidents: { dataDir: ':memory:', operatorKey: 'test-key', freshness: DEFAULT_FRESHNESS, presenceGraceMs: 200 },
+    incidents: { dataDir: ':memory:', operatorKey: 'test-key', freshness: DEFAULT_FRESHNESS, presenceGraceMs: 200, guestUrl: '', whepInternalUrl: 'http://127.0.0.1:1' },
+    frontendUrl: 'http://127.0.0.1:1',
   });
   await new Promise<void>((r) => app.httpServer.listen(0, r));
   const addr = app.httpServer.address();

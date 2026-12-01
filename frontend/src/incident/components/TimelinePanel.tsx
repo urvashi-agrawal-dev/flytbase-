@@ -2,8 +2,8 @@ import { useState } from 'react';
 import type { LatLng, TimelineEvent } from '@cockpit/protocol';
 import { useIncident } from '../context';
 import { useIncidentStore } from '../incident.store';
-import { clockTime, dateTime } from '../status';
-import { ErrorText, MapLink, Panel, useRequest } from './ui';
+import { clockTime, dateTime, titleCase } from '../status';
+import { ErrorText, MapLink, Panel, SeverityBadge, useRequest } from './ui';
 
 const PAGE = 50;
 
@@ -88,7 +88,10 @@ export function TimelinePanel({ showDate }: { showDate?: boolean }) {
 /** What a late joiner needs, counted from stored events. */
 export function CatchUpPanel({ onClose }: { onClose: () => void }) {
   const c = useIncidentStore((s) => s.catchUp);
+  const markers = useIncidentStore((s) => s.markers);
   if (!c) return null;
+  // Listed in full: a busy drone link can push a hazard out of the recent events.
+  const hazards = Object.values(markers).filter((m) => m.category === 'hazard' && m.removedAt === null);
   const facts: Array<[number, string]> = [
     [c.participantsJoined, 'people'],
     [c.openHazards, 'open hazards'],
@@ -115,6 +118,24 @@ export function CatchUpPanel({ onClose }: { onClose: () => void }) {
           </li>
         ))}
       </ul>
+      {hazards.length > 0 && (
+        <>
+          <h3>Open hazards</h3>
+          <ul className="ir-list" data-testid="catch-up-hazards">
+            {hazards.map((m) => (
+              <li key={m.id} className="ir-row">
+                {m.severity && <SeverityBadge severity={m.severity} />}
+                <span className="grow">
+                  {titleCase(m.subtype)}
+                  {m.description && `: ${m.description}`}
+                </span>
+                <MapLink at={m.location}>map</MapLink>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h3>Recent events</h3>
       <ul className="ir-timeline">
         {c.recentImportant.map((e) => (
           <EventRow key={e.seq} event={e} />

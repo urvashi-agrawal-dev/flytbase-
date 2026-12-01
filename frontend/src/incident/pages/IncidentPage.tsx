@@ -214,7 +214,7 @@ export function IncidentPage() {
     return (
       <Notice title="No access to this incident">
         <p>Open your invitation link to join. If you are an operator, open the incident from the list.</p>
-        <Link to="/incidents">Incident list</Link>
+        {config.apiUrl !== '' && <Link to="/incidents">Incident list</Link>}
       </Notice>
     );
   }

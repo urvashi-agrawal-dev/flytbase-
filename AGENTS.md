@@ -48,7 +48,7 @@ npm test                                  # unit tests: protocol, backend, simul
 npm run typecheck                         # tsc for the same four
 ```
 
-Ports: cockpit 4010, backend 4000, WHEP 8889, RTSP 8554, WebRTC media 8189.
+Ports: cockpit 4010, backend 4000, guest gateway 4020, WHEP 8889, RTSP 8554, WebRTC media 8189.
 
 ## How to verify a change
 
@@ -68,7 +68,7 @@ Ports: cockpit 4010, backend 4000, WHEP 8889, RTSP 8554, WebRTC media 8189.
 - Tests live next to the code (`*.test.ts`) or in `backend/tests/`, `simulator/tests/`. Use vitest.
 - Keep the simulator deterministic: use the seeded RNG in `simulator/src/rng.ts`, never `Math.random()`.
 - Do not add further auth, databases or services unless the task asks for it.
-- Incident data reaches guests only through `IncidentService` and the `/incident` namespace. Never take an incident id or topic from a guest without checking it against their session.
+- Incident data reaches guests only through `IncidentService` and the `/incident` namespace on `/incident-io`. Never add operator or control routes to `backend/src/gateway.ts`. Never take an incident id or topic from a guest without checking it against their session.
 - Keep `better-sqlite3` at 12.9.0 while the images use Node 20: later 12.x has no Node 20 binaries.
 
 ## Gotchas

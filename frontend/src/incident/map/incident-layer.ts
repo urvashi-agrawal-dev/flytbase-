@@ -85,8 +85,9 @@ function items(s: IncidentState, now: number): Item[] {
     if (!p.location || p.leftAt !== null) continue;
     const at = p.location;
     const fresh = locationFreshness(p, now, s);
-    const current = fresh === 'live';
-    const text = `${p.name}${current ? '' : ` · ${fresh === 'disconnected' ? 'offline' : fresh}, ${ago(Math.floor((now - at.at) / 10_000) * 10_000)}`}`;
+    const over = s.incident?.status === 'closed';
+    const current = fresh === 'live' && !over;
+    const text = over ? `${p.name} · last known` : `${p.name}${current ? '' : ` · ${fresh === 'disconnected' ? 'offline' : fresh}, ${ago(Math.floor((now - at.at) / 10_000) * 10_000)}`}`;
     add(`participant|${p.id}`, [at.lat, at.lng, text], () => pin(at, icons.responder(initials(p.name), current), text, 32));
   }
   for (const m of Object.values(s.markers)) {

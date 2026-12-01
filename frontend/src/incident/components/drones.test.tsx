@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DeviceSamples } from '@cockpit/protocol';
+import { incidentApi } from '../api';
+import { IncidentContext } from '../context';
 import { useIncidentStore } from '../incident.store';
 import { DroneCard, flatten } from './DronesPanel';
 
@@ -8,7 +10,11 @@ const drone = { id: 'drone-1', type: 'drone' as const, name: 'Drone 1' };
 
 function show(samples: DeviceSamples | undefined) {
   useIncidentStore.setState({ devices: [drone], simulatorConnected: true, telemetry: samples ? { 'drone-1': samples } : {} });
-  return render(<DroneCard drone={drone} open onToggle={() => undefined} />);
+  return render(
+    <IncidentContext.Provider value={{ api: incidentApi('i', 't'), client: null, location: null }}>
+      <DroneCard drone={drone} open onToggle={() => undefined} />
+    </IncidentContext.Provider>,
+  );
 }
 
 describe('DroneCard', () => {

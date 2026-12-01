@@ -268,6 +268,8 @@ export function droneFreshness(
 /* ---------- API and socket contracts ---------- */
 
 export const INCIDENT_NAMESPACE = '/incident';
+/** Separate from the cockpit's /socket.io, so a proxy can expose one without the other. */
+export const INCIDENT_SOCKET_PATH = '/incident-io';
 
 /** Handshake rejections that retrying cannot fix. */
 export const FATAL_AUTH_ERRORS = ['unauthorized', 'session_revoked', 'session_expired', 'incident_closed'] as const;

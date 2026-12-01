@@ -4,20 +4,36 @@ A small drone cockpit that runs on your laptop with one command. It has a live
 map with docks and drones, a telemetry panel, a video feed, and a simulator that
 produces all of the data. You build your feature on top of it.
 
-**Live Incident Response** is built on top of it: open an incident, invite responders with a
+**Live Incident Response** is built on top of it. Open an incident, invite responders with a
 secure link (no account, no install), and share one live view of people, drones, video, messages,
-hazards and zones, with a full history afterwards. Setup is the same one command.
-Start at http://localhost:4010/incidents with the operator key `flytbase-operator`.
-[docs/incidents.md](docs/incidents.md) has the walkthrough, architecture, security and known limitations.
+hazards and zones, with a full history afterwards. It never shows old data as live.
+
+![Commander dashboard with live drone, zones and hazard](docs/screenshots/05-drone-live.jpg)
+
+| When data stops, the screen says so | A late joiner catches up |
+|---|---|
+| ![Disconnected drones and frozen video](docs/screenshots/08-drone-disconnected.jpg) | ![Catch-up panel](docs/screenshots/09-catch-up.jpg) |
+| **Broadcast, direct and group messages** | **Read-only history after closing** |
+| ![Messages](docs/screenshots/04-messages.jpg) | ![History](docs/screenshots/10-history.jpg) |
+
+Joining and working from a phone-sized screen:
+
+![Join, map and drones on mobile](docs/screenshots/06-mobile.jpg)
+
+<sub>Real simulator data. The shared photo is a test image. Map data © OpenStreetMap contributors.</sub>
+
+**Documents:** [demo walkthrough, design, security, limitations](docs/incidents.md) ·
+[requirement review](docs/requirements.md) · [control API and protocol](docs/reference.md)
 
 Everything runs in Docker. You do not need Node, npm or any account or API key.
 
-Three pages:
+Pages:
 
 | URL | Page | Use it for |
 |---|---|---|
 | http://localhost:4010 | **Cockpit** | The app you extend. Map, telemetry, video. |
-| http://localhost:4010/incidents | **Incidents** | Create, run and review incidents. Guests join from a link. |
+| http://localhost:4010/incidents | **Incidents** | Create, run and review incidents. Operator key: `flytbase-operator`. |
+| http://localhost:4020/join/… | **Guest** | Where invitation links open. The only port guests need. |
 | http://localhost:4000/dashboard | **Control panel** | Add drones, take off, land, video on/off. Faults are tucked away at the bottom. |
 
 This page gets you running and through your first change. The control API,
@@ -35,7 +51,7 @@ You need four things on the machine. Nothing else.
 | **Docker** | macOS: Docker Desktop. Windows: Docker Desktop with the WSL2 backend enabled. Linux: Docker Engine plus the `docker compose` plugin, and your user in the `docker` group (or prefix commands with `sudo`). Start Docker before the next step. |
 | **Git** | To clone the repo. |
 | **Internet** | For the first image build and for map tiles. Everything else runs locally. |
-| **Free ports** | 4000, 4010, 8554, 8889 and 8189 (udp and tcp). |
+| **Free ports** | 4000, 4010, 4020, 8554, 8889 and 8189 (udp and tcp). |
 
 Not needed: Node, npm, accounts, API keys.
 
@@ -48,8 +64,8 @@ docker compose version
 ## 2. Run it
 
 ```bash
-git clone https://github.com/FlytBaseAILabs/flytbase-ahc-swe-qa-hackathon.git
-cd flytbase-ahc-swe-qa-hackathon
+git clone <this repository>
+cd <its folder>
 docker compose watch
 ```
 
@@ -74,6 +90,13 @@ Now open the control panel at http://localhost:4000/dashboard in a second tab an
 `taking_off` → `in_flight`, the drone climbs to 30 m and flies at 10 m/s in a
 straight line, drawing a track on the map. Press **Land** to bring it down
 where it is.
+
+Then open http://localhost:4010/incidents and follow the
+[demo walkthrough](docs/incidents.md#demo-walkthrough). Links from it open on http://localhost:4020,
+which keeps its own session, so one browser can be both commander and guest.
+
+By default the Cockpit, control panel and video are reachable from this machine only, and guests
+use port 4020. See [Security](docs/incidents.md#security) before exposing anything.
 
 If any step fails, see [Troubleshooting](#7-troubleshooting).
 
@@ -151,6 +174,7 @@ flytbase-ahc-swe-qa-hackathon/
 ├── simulator/      Drone and dock state machines. Publishes telemetry to the backend.
 ├── video/          MediaMTX. Streams one of four bundled clips per drone over WebRTC (WHEP) on :8889.
 ├── protocol/       TypeScript types shared by all of the above: topics, payloads, commands.
+├── docs/requirements.md  What was asked, built and tested.
 ├── docs/incidents.md  Live Incident Response: use, design, security, limits.
 ├── docs/reference.md  Control API, faults, socket protocol, where to add things.
 ├── docker-compose.yml
@@ -199,6 +223,6 @@ npm run dev
 ```
 
 `npm run dev` starts all three with colour-coded logs. The cockpit is then on
-http://localhost:5173 and the control panel on http://localhost:4000/dashboard.
+http://localhost:5173, incidents on http://localhost:5173/incidents, guests on http://localhost:4020 and the control panel on http://localhost:4000/dashboard.
 Hot reload works the same way. If the video tile says `off`, the video
 container is not running.

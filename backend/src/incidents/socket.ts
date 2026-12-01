@@ -1,5 +1,5 @@
-import type { Server, Socket } from 'socket.io';
-import { INCIDENT_CLIENT_EVENTS, INCIDENT_EVENTS, INCIDENT_NAMESPACE, LOCATION_STATUSES } from '@cockpit/protocol';
+import { Server, type Socket } from 'socket.io';
+import { INCIDENT_CLIENT_EVENTS, INCIDENT_EVENTS, INCIDENT_NAMESPACE, INCIDENT_SOCKET_PATH, LOCATION_STATUSES } from '@cockpit/protocol';
 import type { ActionAck, ActionRequest, LocationUpdate } from '@cockpit/protocol';
 import { runAction } from './actions.js';
 import { ApiError } from './errors.js';
@@ -26,10 +26,23 @@ function rateLimiter() {
 }
 
 /**
- * Guest-facing socket. The rooms a socket joins are derived from its session
+ * Guest-facing socket. It has its own server and path, so the cockpit's open
+ * default namespace cannot be reached through it. The rooms a socket joins are derived from its session
  * token alone; there is no event that lets a client name an incident or a topic.
  */
-export function attachIncidentSocket(io: Server, svc: IncidentService, refused: () => boolean): { kick: () => void } {
+export function attachIncidentSocket(corsOrigin: string[], svc: IncidentService, refused: () => boolean): { io: Server; kick: () => void } {
+  const io = new Server({
+    path: INCIDENT_SOCKET_PATH,
+    cors: { origin: corsOrigin.includes('*') ? '*' : corsOrigin },
+    // Short ping so a dead connection is noticed within about 16 s, not 45 s.
+    pingInterval: 8000,
+    pingTimeout: 8000,
+    maxHttpBufferSize: 100_000,
+    destroyUpgrade: false,
+    serveClient: false,
+  });
+  // Only the incident namespace exists here.
+  io.of('/').use((_socket, next) => next(new Error('unauthorized')));
   const nsp = io.of(INCIDENT_NAMESPACE);
 
   svc.setBroadcaster({
@@ -114,5 +127,5 @@ export function attachIncidentSocket(io: Server, svc: IncidentService, refused: 
     socket.on('disconnect', () => svc.presence.disconnect(socket.data.participantId as string, socket.id));
   });
 
-  return { kick: () => void nsp.disconnectSockets(true) };
+  return { io, kick: () => void nsp.disconnectSockets(true) };
 }

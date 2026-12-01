@@ -16,9 +16,11 @@ export const DEFAULT_OPERATOR_KEY = 'flytbase-operator';
 
 export const config = {
   port: Number(env.PORT ?? 4000),
+  guestPort: Number(env.GUEST_PORT || 4020),
+  frontendUrl: env.FRONTEND_URL || 'http://localhost:5173',
   simSharedSecret: env.SIM_SHARED_SECRET ?? 'sim-secret',
   simUrl: env.SIM_URL ?? 'http://localhost:4100',
-  corsOrigin: (env.CORS_ORIGIN ?? '*').split(','),
+  corsOrigin: (env.CORS_ORIGIN || 'http://localhost:4010,http://127.0.0.1:4010,http://localhost:5173').split(',').map((s) => s.trim()),
   orgId: env.ORG_ID ?? ORG_ID,
   videoApiUrl: env.VIDEO_API_URL ?? 'http://localhost:9997',
   videoRtspInternal: env.VIDEO_RTSP_INTERNAL ?? 'rtsp://localhost:8554',
@@ -32,6 +34,8 @@ export const config = {
     operatorKey: env.OPERATOR_KEY || DEFAULT_OPERATOR_KEY,
     freshness: freshness(),
     presenceGraceMs: Number(env.PRESENCE_GRACE_MS || 20_000),
+    guestUrl: (env.GUEST_URL ?? 'http://localhost:4020').replace(/\/$/, ''),
+    whepInternalUrl: env.VIDEO_WHEP_INTERNAL_URL || 'http://localhost:8889',
   },
   videoAutostart: (env.VIDEO_AUTOSTART ?? 'true') === 'true',
 };

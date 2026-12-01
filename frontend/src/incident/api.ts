@@ -84,7 +84,7 @@ export function incidentApi(incidentId: string, token: string) {
     setDrones: (droneIds: string[]) => json<{ incident: Incident }>(`${base}/drones`, 'PUT', auth, { droneIds }),
     invitations: () => json<{ invitations: Invitation[] }>(`${base}/invitations`, 'GET', auth),
     invite: (label: string, expiresInMinutes: number) =>
-      json<{ invitation: Invitation; token: string }>(`${base}/invitations`, 'POST', auth, { label, expiresInMinutes }),
+      json<{ invitation: Invitation; token: string; guestUrl: string }>(`${base}/invitations`, 'POST', auth, { label, expiresInMinutes }),
     revoke: (id: string, removeParticipants: boolean) =>
       json<{ ok: true }>(`${base}/invitations/${id}?removeParticipants=${removeParticipants ? 1 : 0}`, 'DELETE', auth),
     removeParticipant: (id: string) => json<{ ok: true }>(`${base}/participants/${id}`, 'DELETE', auth),
@@ -92,6 +92,8 @@ export function incidentApi(incidentId: string, token: string) {
       const res = await send(`${base}/media`, 'POST', { ...auth, 'content-type': file.type || 'application/octet-stream' }, file);
       return ((await res.json()) as { media: MediaRef }).media;
     },
+    /** Video handshake through the backend, which checks that this person may see this drone. */
+    whep: (droneId: string) => ({ url: `${config.apiUrl}${base}/drones/${encodeURIComponent(droneId)}/whep`, headers: auth }),
     /** Files need the session header, so they are fetched rather than linked. */
     mediaBlob: async (id: string): Promise<Blob> => (await send(`${base}/media/${id}`, 'GET', auth)).blob(),
     report: async (): Promise<Blob> => (await send(`${base}/report`, 'GET', auth)).blob(),

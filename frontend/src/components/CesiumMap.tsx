@@ -51,7 +51,8 @@ export interface MapExtension {
   deviceLink?: (deviceId: string) => { current: boolean; note: string };
 }
 
-const STALE_DRONE_COLOR = Cesium.Color.GRAY.withAlpha(0.55);
+/* Opaque on purpose: a translucent model makes Cesium rebuild its shaders, for every drone at once when a link drops. */
+const STALE_DRONE_COLOR = Cesium.Color.DIMGRAY;
 
 function dockIcon(online: boolean, selected: boolean): string {
   if (online) return selected ? DOCK_ICON.onlineSelected : DOCK_ICON.onlineUnselected;
@@ -299,6 +300,8 @@ function syncEntities(
         minimumPixelSize: DRONE_MODEL_STYLE.minimumPixelSize,
         maximumScale: DRONE_MODEL_STYLE.maximumScale,
         heightReference: Cesium.HeightReference.NONE,
+        // Environment lighting reads back from the GPU and can block the page for seconds.
+        ...(extension ? { environmentMapOptions: { enabled: false } } : {}),
       });
       entity.label = new Cesium.LabelGraphics({
         font: '13px Inter, sans-serif',
@@ -313,7 +316,11 @@ function syncEntities(
     }
     entity.model!.uri = new Cesium.ConstantProperty(selected ? DRONE_MODEL.selected : DRONE_MODEL.unselected);
     const link = extension?.deviceLink?.(device.id);
-    entity.model!.color = new Cesium.ConstantProperty(link && !link.current ? STALE_DRONE_COLOR : Cesium.Color.WHITE);
+    if (link) {
+      const color = link.current ? Cesium.Color.WHITE : STALE_DRONE_COLOR;
+      const shown = entity.model!.color?.getValue(Cesium.JulianDate.now()) as Cesium.Color | undefined;
+      if (!Cesium.Color.equals(shown, color)) entity.model!.color = new Cesium.ConstantProperty(color);
+    }
     entity.label!.text = new Cesium.ConstantProperty([device.name, link && !link.current ? link.note : status].filter(Boolean).join(' '));
 
     const track = state.track[device.id];

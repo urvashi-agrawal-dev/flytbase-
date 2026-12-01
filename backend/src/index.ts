@@ -1,7 +1,7 @@
 import { DEFAULT_OPERATOR_KEY, config } from './config.js';
 import { createApp } from './app.js';
 
-const { httpServer, sim, video } = createApp({
+const { httpServer, gateway, sim, video } = createApp({
   simSharedSecret: config.simSharedSecret,
   simUrl: config.simUrl,
   corsOrigin: config.corsOrigin,
@@ -11,6 +11,7 @@ const { httpServer, sim, video } = createApp({
   videoWhepPublicUrl: config.videoWhepPublicUrl,
   videoSampleFiles: config.videoSampleFiles,
   incidents: config.incidents,
+  frontendUrl: config.frontendUrl,
 });
 
 if (config.incidents.operatorKey === DEFAULT_OPERATOR_KEY) {
@@ -19,6 +20,10 @@ if (config.incidents.operatorKey === DEFAULT_OPERATOR_KEY) {
 
 httpServer.listen(config.port, () => {
   console.log(`[backend] listening on :${config.port}  (dashboard: http://localhost:${config.port}/dashboard)`);
+});
+
+gateway.listen(config.guestPort, () => {
+  console.log(`[backend] guest gateway on :${config.guestPort}  (invitations: ${config.incidents.guestUrl || 'same origin'})`);
 });
 
 if (config.videoAutostart) {

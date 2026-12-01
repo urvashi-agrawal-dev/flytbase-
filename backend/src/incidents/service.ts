@@ -2,6 +2,7 @@ import { INCIDENT_EVENTS, INCIDENT_TYPES, SEVERITIES } from '@cockpit/protocol';
 import type {
   ConnectionState,
   CreateIncidentRequest,
+  DeviceSamples,
   Freshness,
   Incident,
   IncidentListItem,
@@ -12,6 +13,7 @@ import type {
   Participant,
   SessionGrant,
   FreshnessConfig,
+  TelemetrySample,
 } from '@cockpit/protocol';
 import type { Db } from './db.js';
 import { ApiError, badRequest, notFound } from './errors.js';
@@ -21,6 +23,7 @@ import { ContentRepo } from './repo-content.js';
 import { IncidentRepo } from './repo-incidents.js';
 import { PeopleRepo, toParticipant, type InvitationRecord, type ParticipantRow } from './repo-people.js';
 import type { TelemetryBridge } from './telemetry-bridge.js';
+import type { VideoAccess } from './video-access.js';
 import { idList, latLng, number, oneOf, text } from './validate.js';
 
 const SESSION_TTL_MS = 7 * 24 * 3600_000;
@@ -50,7 +53,14 @@ export interface ServiceOptions {
   bridge: TelemetryBridge;
   freshness: FreshnessConfig;
   presenceGraceMs: number;
+  video?: VideoAccess;
   now?: () => number;
+}
+
+/** Incident clients get video through VideoAccess; the stream's own address stays on the server. */
+function shared(attribute: string, sample: TelemetrySample): TelemetrySample {
+  if (attribute !== 'video' || typeof sample.payload !== 'object' || sample.payload === null) return sample;
+  return { ...sample, payload: { ...sample.payload, url: null } };
 }
 
 function metresBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
@@ -87,7 +97,7 @@ export class IncidentService {
     this.bridge.listen({
       onTelemetry: (deviceId, attribute, sample) => {
         for (const id of this.incidentsSeeing(deviceId)) {
-          this.out.toIncident(id, INCIDENT_EVENTS.TELEMETRY, { deviceId, attribute, sample, serverNow: this.now() });
+          this.out.toIncident(id, INCIDENT_EVENTS.TELEMETRY, { deviceId, attribute, sample: shared(attribute, sample), serverNow: this.now() });
         }
       },
       onAlert: (alert) => {
@@ -184,6 +194,23 @@ export class IncidentService {
   devicesFor(incidentId: string) {
     const scope = this.scopes.get(incidentId) ?? this.bridge.deviceScope(this.incidents.droneIds(incidentId));
     return this.bridge.devices().filter((d) => scope.has(d.id));
+  }
+
+  private samplesFor(deviceId: string): DeviceSamples {
+    return Object.fromEntries(Object.entries(this.bridge.samples(deviceId)).map(([a, s]) => [a, s && shared(a, s)]));
+  }
+
+  /** Starts playback of one assigned drone. The token is checked again once the video server has answered. */
+  async openVideo(token: string, droneId: string, sdp: string): Promise<string> {
+    if (!this.opts.video) throw new ApiError(502, 'video_unavailable', 'video is not configured');
+    const check = () => {
+      const actor = this.authenticate(token);
+      this.assertActive(actor.incidentId);
+      if (!this.incidents.droneIds(actor.incidentId).includes(droneId)) throw notFound('drone');
+      return actor;
+    };
+    const { incidentId, participant } = check();
+    return this.opts.video.open({ incidentId, participantId: participant.id, droneId }, sdp, check);
   }
 
   /* ----- lifecycle ----- */
@@ -296,6 +323,7 @@ export class IncidentService {
       for (const p of people) if (p.role === 'responder') this.people.revokeParticipantSessions(p.id, now);
     });
     this.scopes.delete(incidentId);
+    this.opts.video?.end((v) => v.incidentId === incidentId);
     const incident = this.getIncident(incidentId);
     this.out.toIncident(incidentId, INCIDENT_EVENTS.INCIDENT, incident);
     for (const p of people) {
@@ -319,13 +347,15 @@ export class IncidentService {
       });
     });
     this.rebuildScopes();
+    this.opts.video?.end((v) => v.incidentId === actor.incidentId && !ids.includes(v.droneId));
     const incident = this.getIncident(actor.incidentId);
     this.out.toIncident(actor.incidentId, INCIDENT_EVENTS.INCIDENT, incident);
     this.out.toIncident(actor.incidentId, INCIDENT_EVENTS.DEVICES, this.devicesFor(actor.incidentId));
     // Last known values of newly assigned devices, with their real receive times.
     for (const d of this.devicesFor(actor.incidentId)) {
       for (const [attribute, sample] of Object.entries(this.bridge.samples(d.id))) {
-        this.out.toIncident(actor.incidentId, INCIDENT_EVENTS.TELEMETRY, { deviceId: d.id, attribute, sample, serverNow: this.now() });
+        if (!sample) continue;
+        this.out.toIncident(actor.incidentId, INCIDENT_EVENTS.TELEMETRY, { deviceId: d.id, attribute, sample: shared(attribute, sample), serverNow: this.now() });
       }
     }
     return incident;
@@ -461,6 +491,7 @@ export class IncidentService {
       this.record(p.incident_id, { type, actor: by, summary: removed ? `${by.name} removed ${p.name}` : `${p.name} left`, important: true, data: { participantId: id } });
     });
     this.presence.drop(id);
+    this.opts.video?.end((v) => v.participantId === id);
     this.out.endSession(id, type === 'participant.left' ? 'left' : 'removed');
     this.pushParticipant(id);
   }
@@ -510,7 +541,7 @@ export class IncidentService {
       me: { id: me.id, name: me.name, role: me.role },
       participants,
       devices,
-      telemetry: Object.fromEntries(devices.map((d) => [d.id, this.bridge.samples(d.id)])),
+      telemetry: Object.fromEntries(devices.map((d) => [d.id, this.samplesFor(d.id)])),
       droneAlerts: active ? this.bridge.recentAlerts(new Set(incident.droneIds)).filter((a) => a.timestamp >= Math.max(since, incident.createdAt)) : [],
       simulatorConnected: this.bridge.simulatorConnected,
       messages: this.content.messagesFor(incidentId, me.id, { limit: 100 }),

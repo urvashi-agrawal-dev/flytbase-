@@ -112,7 +112,7 @@ function Invitations() {
   const create = () =>
     run(async () => {
       const r = await api.invite(label, minutes);
-      setLink(`${window.location.origin}/join/${r.token}`);
+      setLink(`${r.guestUrl || window.location.origin}/join/${r.token}`);
       setCopied(false);
       setLabel('');
       await reload();

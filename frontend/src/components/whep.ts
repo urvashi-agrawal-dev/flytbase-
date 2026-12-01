@@ -19,7 +19,7 @@ function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 3000): Promise<v
   });
 }
 
-async function openSession(url: string, video: HTMLVideoElement, onPlaying: () => void): Promise<RTCPeerConnection> {
+async function openSession(url: string, headers: Record<string, string>, video: HTMLVideoElement, onPlaying: () => void): Promise<RTCPeerConnection> {
   const pc = new RTCPeerConnection({ iceServers: [] });
   pc.addTransceiver('video', { direction: 'recvonly' });
   pc.ontrack = (e) => {
@@ -32,7 +32,7 @@ async function openSession(url: string, video: HTMLVideoElement, onPlaying: () =
   await waitForIceGathering(pc);
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/sdp' },
+    headers: { ...headers, 'content-type': 'application/sdp' },
     body: pc.localDescription?.sdp ?? offer.sdp,
   });
   if (!res.ok) {
@@ -49,7 +49,7 @@ async function openSession(url: string, video: HTMLVideoElement, onPlaying: () =
  * forever, until the returned cleanup runs. That is what makes video faults
  * injected from the dashboard recover on their own.
  */
-export function playWhep(url: string, video: HTMLVideoElement, onState: (s: WhepState) => void): () => void {
+export function playWhep(url: string, video: HTMLVideoElement, onState: (s: WhepState) => void, headers: Record<string, string> = {}): () => void {
   let pc: RTCPeerConnection | null = null;
   let cancelled = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -93,7 +93,7 @@ export function playWhep(url: string, video: HTMLVideoElement, onState: (s: Whep
     onState(first ? 'connecting' : 'reconnecting');
     first = false;
     try {
-      const next = await openSession(url, video, () => {
+      const next = await openSession(url, headers, video, () => {
         onState('playing');
         watchStall();
       });
