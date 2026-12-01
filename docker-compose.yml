@@ -31,6 +31,9 @@ services:
       VIDEO_WHEP_PUBLIC_URL: ${WHEP_URL:-http://localhost:8889}
       VIDEO_AUTOSTART: ${VIDEO_AUTOSTART:-true}
       DATA_DIR: /data
+      # Inside the container; "ports" above decides what is reachable from outside.
+      OPERATOR_BIND: "0.0.0.0"
+      GUEST_BIND: "0.0.0.0"
       GUEST_PORT: "4020"
       GUEST_URL: ${GUEST_URL:-http://localhost:4020}
       FRONTEND_URL: http://frontend:80
@@ -45,7 +48,7 @@ services:
     volumes:
       - incident-data:/data
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:4000/api/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/api/health"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -68,6 +71,7 @@ services:
       SIM_SPEED: ${SIM_SPEED:-1}
       SIM_TICK_MS: ${SIM_TICK_MS:-500}
       SIM_CONTROL_PORT: "4100"
+      SIM_CONTROL_HOST: "0.0.0.0"
       SIM_AUTOSTART: ${SIM_AUTOSTART:-true}
     # Control port 4100 is reachable only inside the compose network (backend proxies it).
     restart: unless-stopped

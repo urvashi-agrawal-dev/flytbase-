@@ -18,11 +18,11 @@ if (config.incidents.operatorKey === DEFAULT_OPERATOR_KEY) {
   console.warn('[backend] OPERATOR_KEY is the public default; set your own before exposing this server');
 }
 
-httpServer.listen(config.port, () => {
+httpServer.listen(config.port, config.operatorBind, () => {
   console.log(`[backend] listening on :${config.port}  (dashboard: http://localhost:${config.port}/dashboard)`);
 });
 
-gateway.listen(config.guestPort, () => {
+gateway.listen(config.guestPort, config.guestBind, () => {
   console.log(`[backend] guest gateway on :${config.guestPort}  (invitations: ${config.incidents.guestUrl || 'same origin'})`);
 });
 

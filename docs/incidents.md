@@ -74,7 +74,7 @@ Out of scope, on purpose: flight control, missions, user accounts, native apps, 
 
 ```
  Operator (this machine)                  Backend                         Simulator
- :4010 Cockpit, /incidents  ──────────►  :4000  operator port            (unchanged)
+ :4010 Cockpit, /incidents  ──────────►  :4000  operator port            (flight logic as is)
  :4000 control panel                     │  cockpit socket /socket.io ◄── /sim
                                          │  /api/control, /api/operator
                                          │  incident API + socket /incident-io
@@ -144,7 +144,7 @@ Copy `.env.example` to `.env`. All optional on one machine.
 | `OPERATOR_KEY` | `flytbase-operator` | Needed to create, list and open incidents |
 | `GUEST_URL` | `http://localhost:4020` | Start of invitation links |
 | `GUEST_BIND` | `0.0.0.0` | Interface of the guest port |
-| `OPERATOR_BIND` | `127.0.0.1` | Interface of cockpit, control API, WHEP and RTSP |
+| `OPERATOR_BIND` | `127.0.0.1` | Interface of cockpit, control API, WHEP and RTSP. With npm: the control API only; Vite and the simulator stay on `127.0.0.1` |
 | `CORS_ORIGIN` | the cockpit's addresses | Pages allowed to use the operator API and cockpit socket |
 | `WEBRTC_HOSTS` | `127.0.0.1` | Addresses offered for video media |
 | `PRESENCE_GRACE_MS` | `20000` | Time a dropped participant shows as reconnecting |
@@ -173,8 +173,9 @@ Not tested on real devices; this is the intended setup. Location needs HTTPS, so
 | WHEP, RTSP | Anyone, guessable names | This machine only; guests use the checked handshake |
 | Guest browsers | would need port 4000 and 8889 | need 4020, plus 8189 for video media |
 
-The Cockpit and control panel are unchanged for someone at the machine. `OPERATOR_BIND=0.0.0.0`
-and `CORS_ORIGIN=*` restore the starter's openness.
+This holds in Docker and with `npm run dev`, where the backend, the simulator's control port (4100)
+and Vite (5173) also listen on this machine only. The Cockpit and control panel are unchanged for
+someone at the machine. In Docker, `OPERATOR_BIND=0.0.0.0` and `CORS_ORIGIN=*` restore the starter's openness.
 
 ### Access control
 

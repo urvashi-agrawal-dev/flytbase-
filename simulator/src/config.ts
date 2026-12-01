@@ -12,6 +12,8 @@ export const config = {
   speed: num(env.SIM_SPEED, 1),
   tickMs: num(env.SIM_TICK_MS, 500),
   controlPort: num(env.SIM_CONTROL_PORT, 4100),
+  /** The control API has no login. Inside a container it must be reachable by the backend, and Compose does not publish it. */
+  controlHost: env.SIM_CONTROL_HOST || '127.0.0.1',
   homeLat: num(env.SIM_HOME_LAT, 18.5613),
   homeLon: num(env.SIM_HOME_LON, 73.6944),
   homeElevation: num(env.SIM_HOME_ELEVATION, 560),

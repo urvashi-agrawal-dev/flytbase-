@@ -16,7 +16,10 @@ export const DEFAULT_OPERATOR_KEY = 'flytbase-operator';
 
 export const config = {
   port: Number(env.PORT ?? 4000),
+  /** Flight control has no login, so it listens on this machine only. Inside a container Compose decides what is published. */
+  operatorBind: env.OPERATOR_BIND || '127.0.0.1',
   guestPort: Number(env.GUEST_PORT || 4020),
+  guestBind: env.GUEST_BIND || '0.0.0.0',
   frontendUrl: env.FRONTEND_URL || 'http://localhost:5173',
   simSharedSecret: env.SIM_SHARED_SECRET ?? 'sim-secret',
   simUrl: env.SIM_URL ?? 'http://localhost:4100',

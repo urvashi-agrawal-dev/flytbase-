@@ -46,6 +46,7 @@ Each requirement against what was built and how it was checked.
 - Guest map tiles were refused by OpenStreetMap because no referrer was sent.
 - The guest page loaded the wrong settings in dev mode.
 - People on a closed incident's map were labelled stale instead of last known.
+- With `npm run dev`, the control API, the simulator's control port and Vite listened on every network interface.
 - Drone models could block the page for about three seconds (environment lighting readback), and the
   stale look rebuilt their shaders at the moment a link dropped.
 
@@ -56,8 +57,12 @@ Each requirement against what was built and how it was checked.
 | Unit and integration tests | 102 passed: backend 56, simulator 13, frontend 31, protocol 2 |
 | Type check, frontend build, production images | passed |
 | Browser run, production images, fresh database | 92 of 92 |
-| Browser run, development images, fresh database | 92 of 92 |
-| Browser run, npm mode | 91 of 91, before the last map and dependency updates |
+| Browser run, development images, fresh database | 92 of 92, then 91 of 92 (see below) |
+| Browser run, npm mode, fresh database | 92 of 92 |
+| Reachable from the LAN address | Docker and npm: guest port 4020 only, of the web, control, RTSP and WHEP ports tested |
+
+In the 91 run the machine was slow (first map tile after 36 s). After a video freeze the feed recovered to Live
+and then read Delayed once, where the check expected Live. The feed was never Live during the freeze.
 
 In earlier runs one check ("lost guest becomes disconnected") failed twice. The commander's page was
 waiting up to 16 s for the network while server, page and CPU were idle. It did not recur once the guest forced
