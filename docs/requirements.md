@@ -57,12 +57,17 @@ Each requirement against what was built and how it was checked.
 | Unit and integration tests | 102 passed: backend 56, simulator 13, frontend 31, protocol 2 |
 | Type check, frontend build, production images | passed |
 | Browser run, production images, fresh database | 92 of 92 |
-| Browser run, development images, fresh database | 92 of 92, then 91 of 92 (see below) |
+| Browser run, development images, fresh database | Three runs: 91, 92 and 91 of 92 (see below) |
 | Browser run, npm mode, fresh database | 92 of 92 |
-| Reachable from the LAN address | Docker and npm: guest port 4020 only, of the web, control, RTSP and WHEP ports tested |
+| Reachable from the LAN address | Only guest port 4020 of those tested. Production Docker: 4000, 4010, 4100, 8554, 8889, 4020. Development Docker: 4000, 4010, 4020. npm: 4000, 4100, 5173, 4020. Tested from the same machine, not a second device |
 
-In the 91 run the machine was slow (first map tile after 36 s). After a video freeze the feed recovered to Live
-and then read Delayed once, where the check expected Live. The feed was never Live during the freeze.
+The two development-mode misses:
+
+- **Map tiles, first run.** The check saw no tile within its fixed 8 s wait. The check was changed to wait up to
+  40 s; in the next run the first tile came after 9.9 s and it passed.
+- **Video freeze, third run.** The states were Live, Delayed, Stale, Disconnected, Stale, Live, Delayed, and the check
+  expected to end on Live. The machine was slow (first map tile after 36 s). The second Live is taken to be the
+  recovery after the freeze, but the check recorded the order of states and not their times, so that is inferred.
 
 In earlier runs one check ("lost guest becomes disconnected") failed twice. The commander's page was
 waiting up to 16 s for the network while server, page and CPU were idle. It did not recur once the guest forced
