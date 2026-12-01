@@ -217,3 +217,5 @@ export interface ActiveFault {
   until: number | null;
   value?: number;
 }
+
+export * from './incident.js';

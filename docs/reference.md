@@ -114,4 +114,5 @@ The cockpit talks to the backend the same way the real FlytBase Cockpit does:
 | Add a page or panel | `frontend/src/pages/CockpitPage.tsx` and `frontend/src/components/`. Subscriptions come from `frontend/src/hooks/useDeviceSubscriptions.ts`. |
 
 Rules that keep it simple: the services only share `protocol/`, each service has
-its own Dockerfile and README, and nothing persists between restarts.
+its own Dockerfile and README, and telemetry does not persist between restarts.
+Incidents do: see [incidents.md](incidents.md).

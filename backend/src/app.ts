@@ -10,6 +10,7 @@ import { SimClient } from './control/sim-client.js';
 import { VideoController } from './control/video.js';
 import { RetainedStore } from './socket/retained.js';
 import { attachSocket } from './socket/server.js';
+import { attachIncidents, type IncidentOptions } from './incidents/index.js';
 
 export interface AppOptions {
   simSharedSecret: string;
@@ -20,6 +21,7 @@ export interface AppOptions {
   videoRtspInternal: string;
   videoWhepPublicUrl: string;
   videoSampleFiles: string[];
+  incidents: IncidentOptions;
 }
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -32,6 +34,7 @@ export function createApp(opts: AppOptions) {
   const startedAt = Date.now();
   let simConnected = false;
   let faults: FaultController | undefined;
+  let incidents: ReturnType<typeof attachIncidents> | undefined;
 
   const hub = attachSocket(httpServer, {
     simSharedSecret: opts.simSharedSecret,
@@ -46,8 +49,10 @@ export function createApp(opts: AppOptions) {
     },
     onSimStatus: (connected) => {
       simConnected = connected;
+      incidents?.bridge.setSimulator(connected);
     },
     faults: () => faults,
+    onDelivered: (msg, receivedAt, seq) => incidents?.bridge.ingest(msg.topic, msg.payload, receivedAt, seq),
   });
 
   const video = new VideoController({
@@ -60,7 +65,10 @@ export function createApp(opts: AppOptions) {
   });
 
   faults = new FaultController({
-    kickClients: hub.kickClients,
+    kickClients: () => {
+      hub.kickClients();
+      incidents?.kick();
+    },
     kickSimulator: hub.kickSimulator,
     video,
     droneIds: async () => (await sim.devices()).filter((d) => d.type === 'drone').map((d) => d.id),
@@ -93,9 +101,16 @@ export function createApp(opts: AppOptions) {
 
   app.use('/api/control', controlRouter(sim, video, faults));
 
+  incidents = attachIncidents(opts.incidents, {
+    app,
+    io: hub.io,
+    refused: () => faults?.socketRefused() ?? false,
+    videoReady: () => video.readyPaths(),
+  });
+
   app.get('/dashboard', (_req, res) => res.sendFile(join(publicDir, 'dashboard.html')));
   app.use('/dashboard', express.static(publicDir));
   app.get('/', (_req, res) => res.redirect('/dashboard'));
 
-  return { app, httpServer, io: hub.io, publish: hub.publish, sim, video, retained, faults };
+  return { app, httpServer, io: hub.io, publish: hub.publish, sim, video, retained, faults, incidents };
 }

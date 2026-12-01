@@ -38,6 +38,18 @@ export class VideoController {
     }
   }
 
+  /** Paths with a running publisher, or null when the video server cannot be asked. */
+  async readyPaths(): Promise<Set<string> | null> {
+    try {
+      const res = await fetch(`${this.opts.apiUrl}/v3/paths/list?itemsPerPage=1000`);
+      if (!res.ok) return null;
+      const body = (await res.json()) as { items?: Array<{ name: string; ready?: boolean }> };
+      return new Set((body.items ?? []).filter((p) => p.ready).map((p) => p.name));
+    } catch {
+      return null;
+    }
+  }
+
   isEnabled(deviceId: string): boolean {
     return this.enabled.has(deviceId);
   }

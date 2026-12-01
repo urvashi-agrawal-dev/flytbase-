@@ -14,12 +14,12 @@ const COLOR_TRACK = Cesium.Color.fromCssColorString('#6D8AD3');
 
 /* Cockpit map assets (apps/cockpit/public/assets), copied into public/assets. */
 const DOCK_ICON = {
-  onlineSelected: 'assets/docks/online-selected-dock.svg',
-  onlineUnselected: 'assets/docks/online-unselected-dock.svg',
-  offlineSelected: 'assets/docks/offline-selected-dock.svg',
-  offlineUnselected: 'assets/docks/offline-unselected-dock.svg',
+  onlineSelected: '/assets/docks/online-selected-dock.svg',
+  onlineUnselected: '/assets/docks/online-unselected-dock.svg',
+  offlineSelected: '/assets/docks/offline-selected-dock.svg',
+  offlineUnselected: '/assets/docks/offline-unselected-dock.svg',
 };
-const DRONE_MODEL = { selected: 'assets/models/drone-model.glb', unselected: 'assets/models/unSelected-drone.glb' };
+const DRONE_MODEL = { selected: '/assets/models/drone-model.glb', unselected: '/assets/models/unSelected-drone.glb' };
 /* DEFAULT_DRONE_MODEL_STYLE in libs/shared/map devices-entities-sytles.ts */
 const DRONE_MODEL_STYLE = { minimumPixelSize: 86, maximumScale: 300, scale: 1.0 };
 const DOCK_SCALE_BY_DISTANCE = new Cesium.NearFarScalar(500, 0.9, 8000, 0.4);
@@ -35,6 +35,23 @@ const MIN_HEIGHT_LINE_M = 0.5;
 const PITCH_2D = -Cesium.Math.PI_OVER_TWO;
 const PITCH_3D = Cesium.Math.toRadians(-45);
 export type MapView = '2d' | '3d';
+
+export interface GroundPoint {
+  lat: number;
+  lng: number;
+}
+
+/** Lets another page draw on and react to the cockpit map without forking it. */
+export interface MapExtension {
+  /** Called once the viewer exists; returns the cleanup. */
+  attach?: (viewer: Cesium.Viewer) => () => void;
+  /** Returns true when the click was handled. */
+  onClick?: (entityId: string | null, ground: GroundPoint | null) => boolean;
+  /** How current a device is. Replaces the built-in dock check, which only reruns when telemetry arrives. */
+  deviceLink?: (deviceId: string) => { current: boolean; note: string };
+}
+
+const STALE_DRONE_COLOR = Cesium.Color.GRAY.withAlpha(0.55);
 
 function dockIcon(online: boolean, selected: boolean): string {
   if (online) return selected ? DOCK_ICON.onlineSelected : DOCK_ICON.onlineUnselected;
@@ -211,6 +228,7 @@ function syncEntities(
   state: TelemetryState,
   flownHome: { current: boolean },
   ground: Map<string, number>,
+  extension?: MapExtension,
 ): void {
   const byId = new Map<string, DeviceInfo>(state.devices.map((d) => [d.id, d]));
 
@@ -227,7 +245,7 @@ function syncEntities(
         Cesium.Cartesian3.fromDegrees(loc.longitude, loc.latitude, dockGround),
       );
       syncHeightReference(viewer, device.id, loc.longitude, loc.latitude, dockGround, dockGround, `${formatHeight(loc.altitude)} ASL`);
-      const online = Date.now() - (dd?.heartbeat?.device_heartbeat_timestamp ?? 0) < STALE_AFTER_MS;
+      const online = extension?.deviceLink ? extension.deviceLink(device.id).current : Date.now() - (dd?.heartbeat?.device_heartbeat_timestamp ?? 0) < STALE_AFTER_MS;
       const dockSelected = byId.get(device.droneId ?? '')?.id === state.selectedDeviceId;
       if (!entity.billboard) {
         entity.billboard = new Cesium.BillboardGraphics({
@@ -294,7 +312,9 @@ function syncEntities(
       });
     }
     entity.model!.uri = new Cesium.ConstantProperty(selected ? DRONE_MODEL.selected : DRONE_MODEL.unselected);
-    entity.label!.text = new Cesium.ConstantProperty(`${device.name} ${status}`.trim());
+    const link = extension?.deviceLink?.(device.id);
+    entity.model!.color = new Cesium.ConstantProperty(link && !link.current ? STALE_DRONE_COLOR : Cesium.Color.WHITE);
+    entity.label!.text = new Cesium.ConstantProperty([device.name, link && !link.current ? link.note : status].filter(Boolean).join(' '));
 
     const track = state.track[device.id];
     if (track && track.length >= 2) {
@@ -330,7 +350,7 @@ function setView(viewer: Cesium.Viewer, view: MapView): void {
   });
 }
 
-export function CesiumMap() {
+export function CesiumMap({ extension }: { extension?: MapExtension } = {}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<Cesium.Viewer | null>(null);
   const [view, setViewState] = useState<MapView>('3d');
@@ -351,6 +371,13 @@ export function CesiumMap() {
     handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
       const picked = viewer.scene.pick(movement.position);
       const entityId = picked?.id instanceof Cesium.Entity ? String(picked.id.id) : null;
+      if (extension?.onClick) {
+        const ray = viewer.camera.getPickRay(movement.position);
+        const hit = (ray && viewer.scene.globe.pick(ray, viewer.scene)) ?? viewer.camera.pickEllipsoid(movement.position);
+        const c = hit ? Cesium.Cartographic.fromCartesian(hit) : null;
+        const point = c ? { lat: Cesium.Math.toDegrees(c.latitude), lng: Cesium.Math.toDegrees(c.longitude) } : null;
+        if (extension.onClick(entityId ? ownerId(entityId) : null, point)) return;
+      }
       if (!entityId) return;
       const deviceId = ownerId(entityId);
       if (entityId.startsWith('track:')) return;
@@ -358,19 +385,28 @@ export function CesiumMap() {
       if (devices.some((d) => d.id === deviceId && d.type === 'drone')) select(deviceId);
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
-    syncEntities(viewer, useTelemetryStore.getState(), flownHome, ground);
+    const detach = extension?.attach?.(viewer);
+    // With an extension the page frames the incident itself.
+    if (extension) flownHome.current = true;
+    syncEntities(viewer, useTelemetryStore.getState(), flownHome, ground, extension);
+    // Freshness changes with time, not only with data.
+    const tick = extension?.deviceLink
+      ? setInterval(() => syncEntities(viewer, useTelemetryStore.getState(), flownHome, ground, extension), 1000)
+      : undefined;
     const unsubscribe = useTelemetryStore.subscribe((state) => {
-      syncEntities(viewer, state, flownHome, ground);
+      syncEntities(viewer, state, flownHome, ground, extension);
       panToDevice(viewer, state, lastPanSeq, ground);
     });
 
     return () => {
       unsubscribe();
+      clearInterval(tick);
+      detach?.();
       handler.destroy();
       viewerRef.current = null;
       viewer.destroy();
     };
-  }, []);
+  }, [extension]);
 
   const choose = (next: MapView) => {
     const viewer = viewerRef.current;

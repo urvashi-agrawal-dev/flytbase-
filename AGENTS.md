@@ -6,7 +6,8 @@ Read this before changing anything. The human-facing guide is [README.md](README
 
 A self-contained drone cockpit used as a base layer for a hackathon. Participants
 add a feature. Four Docker services plus a shared types
-package. No auth, no database, no external accounts. Nothing persists between restarts.
+package. No external accounts. Telemetry does not persist. Live Incident Response adds operator and
+guest sessions and a SQLite file; read [docs/incidents.md](docs/incidents.md) before touching it.
 
 ## Repo map
 
@@ -66,7 +67,9 @@ Ports: cockpit 4010, backend 4000, WHEP 8889, RTSP 8554, WebRTC media 8189.
 - Adding a fault: `FaultKind` and `FAULT_KINDS` in protocol, handle it in `backend/src/control/faults.ts`, add a button in `dashboard.html`.
 - Tests live next to the code (`*.test.ts`) or in `backend/tests/`, `simulator/tests/`. Use vitest.
 - Keep the simulator deterministic: use the seeded RNG in `simulator/src/rng.ts`, never `Math.random()`.
-- Do not add auth, a database, or a new service unless the task asks for it.
+- Do not add further auth, databases or services unless the task asks for it.
+- Incident data reaches guests only through `IncidentService` and the `/incident` namespace. Never take an incident id or topic from a guest without checking it against their session.
+- Keep `better-sqlite3` at 12.9.0 while the images use Node 20: later 12.x has no Node 20 binaries.
 
 ## Gotchas
 

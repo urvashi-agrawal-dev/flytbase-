@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { io as ioc, type Socket } from 'socket.io-client';
 import { createApp } from '../src/app';
-import { DEVICES_TOPIC, topic } from '@cockpit/protocol';
+import { DEFAULT_FRESHNESS, DEVICES_TOPIC, topic } from '@cockpit/protocol';
 
 const SIM_SECRET = 'sim-secret';
 let app: ReturnType<typeof createApp>;
@@ -18,6 +18,7 @@ beforeAll(async () => {
     videoRtspInternal: 'rtsp://localhost:8554',
     videoWhepPublicUrl: 'http://localhost:8889',
     videoSampleFiles: ['/samples/sample-1.mp4', '/samples/sample-2.mp4'],
+    incidents: { dataDir: ':memory:', operatorKey: 'test-key', freshness: DEFAULT_FRESHNESS, presenceGraceMs: 200 },
   });
   await new Promise<void>((r) => app.httpServer.listen(0, r));
   const addr = app.httpServer.address();
@@ -25,6 +26,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+  app.incidents.close();
   app.io.close();
   app.httpServer.close();
 });

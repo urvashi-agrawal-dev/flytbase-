@@ -1,6 +1,18 @@
-import { ORG_ID } from '@cockpit/protocol';
+import { DEFAULT_FRESHNESS, ORG_ID, type FreshnessConfig, type FreshnessSource } from '@cockpit/protocol';
 
 const env = process.env;
+
+/** FRESHNESS_FAST_MS="1500,5000" overrides the live and delayed limits of one source. */
+function freshness(): FreshnessConfig {
+  const out = { ...DEFAULT_FRESHNESS };
+  for (const source of Object.keys(out) as FreshnessSource[]) {
+    const [liveMs, delayedMs] = (env[`FRESHNESS_${source.toUpperCase()}_MS`] ?? '').split(',').map(Number);
+    if (liveMs > 0 && delayedMs > liveMs) out[source] = { liveMs, delayedMs };
+  }
+  return out;
+}
+
+export const DEFAULT_OPERATOR_KEY = 'flytbase-operator';
 
 export const config = {
   port: Number(env.PORT ?? 4000),
@@ -15,5 +27,11 @@ export const config = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
+  incidents: {
+    dataDir: env.DATA_DIR || './data',
+    operatorKey: env.OPERATOR_KEY || DEFAULT_OPERATOR_KEY,
+    freshness: freshness(),
+    presenceGraceMs: Number(env.PRESENCE_GRACE_MS || 20_000),
+  },
   videoAutostart: (env.VIDEO_AUTOSTART ?? 'true') === 'true',
 };

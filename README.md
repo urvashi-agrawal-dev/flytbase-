@@ -1,16 +1,23 @@
-# FlytBase Cockpit
+# FlytBase Cockpit with Live Incident Response
 
 A small drone cockpit that runs on your laptop with one command. It has a live
 map with docks and drones, a telemetry panel, a video feed, and a simulator that
 produces all of the data. You build your feature on top of it.
 
+**Live Incident Response** is built on top of it: open an incident, invite responders with a
+secure link (no account, no install), and share one live view of people, drones, video, messages,
+hazards and zones, with a full history afterwards. Setup is the same one command.
+Start at http://localhost:4010/incidents with the operator key `flytbase-operator`.
+[docs/incidents.md](docs/incidents.md) has the walkthrough, architecture, security and known limitations.
+
 Everything runs in Docker. You do not need Node, npm or any account or API key.
 
-Two pages:
+Three pages:
 
 | URL | Page | Use it for |
 |---|---|---|
 | http://localhost:4010 | **Cockpit** | The app you extend. Map, telemetry, video. |
+| http://localhost:4010/incidents | **Incidents** | Create, run and review incidents. Guests join from a link. |
 | http://localhost:4000/dashboard | **Control panel** | Add drones, take off, land, video on/off. Faults are tucked away at the bottom. |
 
 This page gets you running and through your first change. The control API,
@@ -144,6 +151,7 @@ flytbase-ahc-swe-qa-hackathon/
 ├── simulator/      Drone and dock state machines. Publishes telemetry to the backend.
 ├── video/          MediaMTX. Streams one of four bundled clips per drone over WebRTC (WHEP) on :8889.
 ├── protocol/       TypeScript types shared by all of the above: topics, payloads, commands.
+├── docs/incidents.md  Live Incident Response: use, design, security, limits.
 ├── docs/reference.md  Control API, faults, socket protocol, where to add things.
 ├── docker-compose.yml
 └── .env.example    Every setting, with its default.
@@ -177,7 +185,7 @@ Each folder has its own README with more detail.
 | Badge says `socket disconnected` | Backend not up yet. `curl localhost:4000/api/health`. |
 | Port 4010 or 4000 already in use | Change `ports:` in `docker-compose.yml` and `API_URL` in `.env`. |
 | Changes not showing up | Use `docker compose watch`, not `up`. Or rebuild that service: `docker compose up --build -d frontend`. |
-| Everything is weird | `docker compose down && docker compose up --build`. Nothing persists between restarts. |
+| Everything is weird | `docker compose down && docker compose up --build`. Telemetry does not persist between restarts; incidents do. To erase them too: `docker compose down -v`. |
 
 ## Running without Docker
 

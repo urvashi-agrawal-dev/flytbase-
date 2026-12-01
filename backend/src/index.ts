@@ -1,4 +1,4 @@
-import { config } from './config.js';
+import { DEFAULT_OPERATOR_KEY, config } from './config.js';
 import { createApp } from './app.js';
 
 const { httpServer, sim, video } = createApp({
@@ -10,7 +10,12 @@ const { httpServer, sim, video } = createApp({
   videoRtspInternal: config.videoRtspInternal,
   videoWhepPublicUrl: config.videoWhepPublicUrl,
   videoSampleFiles: config.videoSampleFiles,
+  incidents: config.incidents,
 });
+
+if (config.incidents.operatorKey === DEFAULT_OPERATOR_KEY) {
+  console.warn('[backend] OPERATOR_KEY is the public default; set your own before exposing this server');
+}
 
 httpServer.listen(config.port, () => {
   console.log(`[backend] listening on :${config.port}  (dashboard: http://localhost:${config.port}/dashboard)`);

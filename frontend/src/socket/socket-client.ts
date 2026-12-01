@@ -1,12 +1,10 @@
 import { io, type Socket } from 'socket.io-client';
 import { CLIENT_EVENTS } from '@cockpit/protocol';
+import { keepConnected, type SocketStatus } from './reconnect';
 
-export type SocketStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
+export type { SocketStatus };
 
 type Handler = (payload: unknown) => void;
-
-const SERVER_KICK_RETRY_MS = 1000;
-const REJECTED_RETRY_MS = 2000;
 
 export class SocketClient {
   status: SocketStatus = 'disconnected';
@@ -33,32 +31,10 @@ export class SocketClient {
       }
     });
 
-    socket.on('connect_error', () => {
-      this.setStatus('reconnecting');
-      // A middleware rejection (server refusing connections) leaves the socket inactive:
-      // socket.io will not retry by itself, so we re-kick it after a pause.
-      if (!socket.active) {
-        setTimeout(() => {
-          if (this.socket === socket && !socket.connected) socket.connect();
-        }, REJECTED_RETRY_MS);
-      }
+    keepConnected(socket, {
+      setStatus: (status) => this.setStatus(status),
+      isCurrent: () => this.socket === socket,
     });
-
-    socket.on('disconnect', (reason: string) => {
-      if (reason === 'io client disconnect') {
-        this.setStatus('disconnected');
-        return;
-      }
-      this.setStatus('reconnecting');
-      // socket.io does not auto-reconnect after a server-side disconnect; we do.
-      if (reason === 'io server disconnect') {
-        setTimeout(() => {
-          if (this.socket === socket) socket.connect();
-        }, SERVER_KICK_RETRY_MS);
-      }
-    });
-
-    socket.io.on('reconnect_failed', () => this.setStatus('disconnected'));
 
     socket.onAny((event: string, payload: unknown) => {
       const set = this.handlers.get(event);

@@ -13,6 +13,8 @@ export interface SocketDeps {
   onSimStatus: (connected: boolean) => void;
   /** Set after construction so the controller can kick sockets through the hub. */
   faults?: () => FaultController | undefined;
+  /** Sees every message that reaches the fan-out, after injected drops and delays, with its publish time and order. */
+  onDelivered?: (msg: PublishMessage, receivedAt: number, seq: number) => void;
 }
 
 export interface SocketHub {
@@ -24,7 +26,9 @@ export interface SocketHub {
 
 export function attachSocket(httpServer: HttpServer, deps: SocketDeps): SocketHub {
   const origin = deps.corsOrigin.includes('*') ? '*' : deps.corsOrigin;
-  const io = new Server(httpServer, { cors: { origin } });
+  // Short ping so a dead connection is noticed within about 16 s, not 45 s.
+  const io = new Server(httpServer, { cors: { origin }, pingInterval: 8000, pingTimeout: 8000 });
+  let publishSeq = 0;
 
   const faults = () => deps.faults?.();
 
@@ -32,7 +36,12 @@ export function attachSocket(httpServer: HttpServer, deps: SocketDeps): SocketHu
     const f = faults();
     if (f?.shouldDrop(msg.topic)) return;
     if (!msg.topic.endsWith('/alerts')) deps.retained.set(msg.topic, msg.payload);
-    const emit = () => io.of('/').to(msg.topic).emit(msg.topic, msg.payload);
+    const receivedAt = Date.now();
+    const seq = ++publishSeq;
+    const emit = () => {
+      io.of('/').to(msg.topic).emit(msg.topic, msg.payload);
+      deps.onDelivered?.(msg, receivedAt, seq);
+    };
     const delay = f?.delayFor() ?? 0;
     if (delay > 0) setTimeout(emit, delay);
     else emit();
