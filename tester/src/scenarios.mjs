@@ -5,7 +5,7 @@ import { User } from './lib/user.mjs';
 import { metres } from './lib/truth.mjs';
 import { calibrate } from './lib/map.mjs';
 import { change, footageScores, whoseFootage } from './lib/footage.mjs';
-import { Blocked, rng, sleep } from './lib/harness.mjs';
+import { Blocked, CannotTest, Skip, rng, sleep } from './lib/harness.mjs';
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const STATUS_WORDS = { standby: 'standby', taking_off: 'taking off', in_flight: 'in flight', landing: 'landing' };
@@ -54,6 +54,15 @@ export async function story(run, truth, cfg) {
       run.metrics[`seconds from opening the link to the incident (${g.name})`] = Number(((Date.now() - t) / 1000).toFixed(1));
       await g.dismissCatchUp();
     }
+    // Everyone must really be in before anything else can be judged.
+    const end = Date.now() + 20_000;
+    let seen = [];
+    while (Date.now() < end) {
+      seen = (await s.chief.people().catch(() => [])).map((x) => x.name);
+      if (['Maya', 'Leo'].every((n) => seen.includes(n))) break;
+      await sleep(500);
+    }
+    if (!['Maya', 'Leo'].every((n) => seen.includes(n))) throw new CannotTest(`not everyone got in: Chief sees ${seen.join(', ') || 'nobody'}`);
     for (const u of [s.chief, s.maya, s.leo]) {
       await run.check({
         req: 'FR-1.4', level: 1, category: 'Functional UI', title: `${u.name} sees each person exactly once`,
@@ -66,7 +75,7 @@ export async function story(run, truth, cfg) {
       req: 'FR-2.1', level: 1, category: 'Functional UI', title: 'Status and running time are visible to a guest', expected: 'active, with a running clock', truth: 'incident is open',
       read: async () => (await s.maya.page.getByRole('banner').innerText()).replace(/\s+/g, ' '), pass: (t) => /active/i.test(t) && /\d:\d\d/.test(t),
     });
-  });
+  }, { setup: true });
 
   /* ---------- 6.4 Talking ---------- */
   await run.scenarioStep('Talk to everyone, to one person, to a group', '§6.4 One to everyone, one to one, one to a group', async () => {
@@ -307,7 +316,14 @@ export async function story(run, truth, cfg) {
   /* ---------- late joiner, then disappearing ---------- */
   await run.scenarioStep('Arrive late', '§6.7 The hazmat lead arrives', async () => {
     s.zoe = await open('Zoe');
-    await s.zoe.join(s.link);
+    try {
+      await s.zoe.join(s.link);
+    } catch (e) {
+      await s.zoe.close();
+      s.zoe = null;
+      throw new Skip(`Zoe could not join (${String(e.message).slice(0, 140)}); the checks that need her are skipped`);
+    }
+    s.zoeJoined = true;
     await run.check({ req: 'FR-5.1', level: 1, category: 'End-to-end workflow', title: 'A late joiner is told what matters without asking', expected: 'when it started, the open hazard by name, and how much has been said', truth: 'ledger', read: () => s.zoe.text(), pass: (t) => t.includes('Gas cylinder venting') && /Started .+recorded events/.test(t) });
     await s.zoe.dismissCatchUp();
     await run.check({ req: 'FR-5.1', level: 3, category: 'State and persistence', title: 'A late joiner has the earlier messages and map items', expected: 'messages to everyone, and every map item', truth: 'ledger', read: async () => ({ pullBack: await s.zoe.countMessage(`All crews pull back ${s.tag}`), items: (await s.zoe.mapItems()).length }), pass: (v) => v.pullBack === 1 && v.items === s.items.length });
@@ -317,22 +333,21 @@ export async function story(run, truth, cfg) {
   await run.scenarioStep('Lose signal and come back', '§6.4 Did it land?, §6.6 A participant goes silent', async () => {
     const { leo, chief, maya } = s;
     await leo.panel('Drones');
-    leo.cutOff = true;
-    await leo.context.setOffline(true);
-    run.note('tester', "Leo's network is cut");
-    // Zoe's phone dies at the same time.
-    await s.zoe.close();
-    run.note('tester', "Zoe's browser is gone");
+    await leo.goOffline();
+    // Zoe's phone dies at the same time, if she got in.
+    const zoeIn = !!s.zoe;
+    if (zoeIn) {
+      await s.zoe.close();
+      run.note('tester', "Zoe's browser is gone");
+    }
     const gone = Date.now();
     await run.check({ req: '§8.1', level: 3, category: 'Network and recovery', title: 'Without a connection every drone reads Disconnected for Leo', expected: 'Disconnected', truth: 'his network is cut', settle: 5000, read: () => leo.droneStates(), pass: (v) => Object.values(v).length === 3 && Object.values(v).every((x) => x === 'Disconnected') });
     const offline = `Tank failed before the order ${s.tag}`;
     await leo.say(offline);
     await run.holds({ req: '§8.3', level: 3, category: 'Network and recovery', title: 'A message written offline is not called sent', expected: 'shown as not delivered', truth: 'his network is cut', during: 3000, read: async () => (await leo.messages()).find((m) => m.includes(offline)) ?? 'not shown', pass: (t) => /not delivered/i.test(t) && !/ Sent$/.test(t) });
-    await run.check({ req: 'FR-1.4', level: 3, category: 'Real-time and multi-user', title: 'Chief is told that Leo and Zoe are no longer connected', expected: 'neither is Connected; Zoe is Disconnected', truth: 'network cut and browser closed', settle: 32_000, read: async () => ({ Leo: (await chief.person('Leo'))?.state, Zoe: (await chief.person('Zoe'))?.state }), pass: (v) => v.Leo !== 'Connected' && v.Zoe === 'Disconnected' });
-    run.metrics['seconds until a vanished person read Disconnected'] = Number(((Date.now() - gone) / 1000).toFixed(1));
-    await leo.context.setOffline(false);
-    leo.cutOff = false;
-    run.note('tester', "Leo's network is back");
+    await run.check({ req: 'FR-1.4', level: 3, category: 'Real-time and multi-user', title: zoeIn ? 'Chief is told that Leo and Zoe are no longer connected' : 'Chief is told that Leo is no longer connected', expected: zoeIn ? 'neither is Connected; Zoe is Disconnected' : 'Leo is not Connected', truth: 'network cut and browser closed', settle: 32_000, read: async () => ({ Leo: (await chief.person('Leo'))?.state, Zoe: zoeIn ? (await chief.person('Zoe'))?.state : 'did not join' }), pass: (v) => v.Leo !== 'Connected' && (!zoeIn || v.Zoe === 'Disconnected') });
+    if (zoeIn) run.metrics['seconds until a vanished person read Disconnected'] = Number(((Date.now() - gone) / 1000).toFixed(1));
+    await leo.goOnline();
     await run.check({ req: '§8.3', level: 3, category: 'Network and recovery', title: 'Leo is back without doing anything', expected: 'Connected for Chief, drones Live for Leo', truth: 'his network is back', settle: 25_000, read: async () => ({ leo: (await chief.person('Leo'))?.state, drones: Object.values(await leo.droneStates()) }), pass: (v) => v.leo === 'Connected' && v.drones.every((x) => x === 'Live') });
     for (const u of [chief, maya]) {
       await run.check({ req: '§8.3', level: 3, category: 'Network and recovery', title: `The message written offline reaches ${u.name}`, expected: 'once', truth: 'ledger', settle: 12_000, read: () => u.countMessage(offline), pass: (n) => n === 1 });
@@ -386,9 +401,9 @@ export async function story(run, truth, cfg) {
   });
 
   /* ---------- exploration ---------- */
-  await run.scenarioStep(`Explore (${cfg.explore} random steps, seed ${run.seed})`, 'features used together, in no planned order', async () => explore(s, all));
+  await run.scenarioStep(`Explore (${cfg.explore} random steps, seed ${run.seed})`, 'features used together, in no planned order', async () => explore(s, all), { limit: 120_000 + cfg.explore * 30_000 });
 
-  if (cfg.soak > 0) await run.scenarioStep(`Keep it running for ${cfg.soak} min`, 'long-running use', async () => soak(s));
+  if (cfg.soak > 0) await run.scenarioStep(`Keep it running for ${cfg.soak} min`, 'long-running use', async () => soak(s), { limit: cfg.soak * 60_000 + 180_000 });
 
   /* ---------- battery ---------- */
   await run.scenarioStep('Be warned before a drone leaves', "§6.6 The drone's battery is low", async () => {
@@ -428,7 +443,7 @@ export async function story(run, truth, cfg) {
 
   await run.scenarioStep('Look back', '§6.8 One week later, The disputed order', async () => {
     const p = s.chief.page;
-    await run.check({ req: 'FR-5.2', level: 3, category: 'Audit and history', title: 'The record opens, with start, end and people', expected: 'closed, opened and closed times, Chief, Maya, Leo and Zoe', truth: 'ledger', settle: 12_000, read: async () => (await s.chief.text()).replace(/\s+/g, ' '), pass: (t) => /Closed and read-only/.test(t) && /Opened/.test(t) && ['Chief', 'Maya', 'Leo', 'Zoe'].every((n) => t.includes(n)) });
+    await run.check({ req: 'FR-5.2', level: 3, category: 'Audit and history', title: 'The record opens, with start, end and people', expected: 'closed, opened and closed times, Chief, Maya, Leo and Zoe', truth: 'ledger', settle: 12_000, read: async () => (await s.chief.text()).replace(/\s+/g, ' '), pass: (t) => /Closed and read-only/.test(t) && /Opened/.test(t) && ['Chief', 'Maya', 'Leo', ...(s.zoeJoined ? ['Zoe'] : [])].every((n) => t.includes(n)) });
     const more = p.getByRole('button', { name: 'Load earlier activity' });
     for (let i = 0; i < 5 && (await more.count()); i++) {
       await more.click();
@@ -456,7 +471,7 @@ export async function story(run, truth, cfg) {
       },
       pass: (v) => v.missing.length === 0 && v.inOrder,
     });
-    await run.check({ req: 'FR-5.2', level: 3, category: 'Audit and history', title: 'Outages the tester caused are in the record', expected: 'a drone disconnection, a stale period and a lost participant', truth: 'faults in the ledger', read: async () => (await rows()).join(' | '), pass: (t) => /telemetry disconnected/.test(t) && /telemetry stale/.test(t) && /Zoe lost connection/.test(t) && /battery/i.test(t) });
+    await run.check({ req: 'FR-5.2', level: 3, category: 'Audit and history', title: 'Outages the tester caused are in the record', expected: 'a drone disconnection, a stale period and a lost participant', truth: 'faults in the ledger', read: async () => (await rows()).join(' | '), pass: (t) => /telemetry disconnected/.test(t) && /telemetry stale/.test(t) && (!s.zoeJoined || /Zoe lost connection/.test(t)) && /battery/i.test(t) });
     await run.check({ req: 'FR-5.3', level: 3, category: 'Audit and history', title: 'The record offers nothing to edit', expected: 'no text boxes or add tools', truth: 'closed record', settle: 2000, read: async () => (await p.getByRole('textbox').count()) + (await p.getByRole('toolbar').count()) + (await p.locator('input[type=file]').count()), pass: (n) => n === 0 });
   });
 

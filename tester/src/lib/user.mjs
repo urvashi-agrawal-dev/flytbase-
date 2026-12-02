@@ -1,4 +1,5 @@
 import { chromium } from 'playwright-core';
+import { CannotTest, Skip, sleep, within } from './harness.mjs';
 
 const STATES = /\b(Live|Delayed|Stale|Disconnected|Unavailable)\b/;
 
@@ -68,7 +69,34 @@ export class User {
 
   /** Can this browser reach the product at all right now? Tells a product problem from a machine one. */
   async online() {
-    return this.page.evaluate(() => fetch(`/config.js?${Math.random()}`, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok)).catch(() => false);
+    return within(6000, this.page.evaluate(() => fetch(`/config.js?${Math.random()}`, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok)), 'asking the page').catch(() => false);
+  }
+
+  /** Cuts this person's network, and makes sure the page really cannot reach the server any more. */
+  async goOffline() {
+    this.cutOff = true;
+    await this.context.setOffline(true);
+    const end = Date.now() + 8000;
+    while (await this.online()) {
+      if (Date.now() > end) {
+        await this.goOnline();
+        throw new Skip(`cutting ${this.name}'s network did not take effect, so offline behaviour cannot be judged`);
+      }
+      await sleep(300);
+    }
+    this.run.note('tester', `${this.name}'s network is cut (verified: the page cannot reach the server)`);
+  }
+
+  /** Restores the network and waits until the page can reach the server again. */
+  async goOnline() {
+    await this.context.setOffline(false);
+    const end = Date.now() + 20_000;
+    while (!(await this.online())) {
+      if (Date.now() > end) throw new CannotTest(`${this.name}'s network did not come back after it was restored`);
+      await sleep(500);
+    }
+    this.cutOff = false;
+    this.run.note('tester', `${this.name}'s network is back (verified)`);
   }
 
   text = (sel = 'body') => this.page.locator(sel).innerText();
@@ -247,13 +275,34 @@ export class User {
   async join(link) {
     await this.run.act(
       this,
-      'open the invitation and double-click Join',
+      'open the invitation, type a name and double-click Join',
       async () => {
-        await this.page.goto(link);
-        await this.page.getByRole('textbox').first().fill(this.name);
-        // People double-click. It must still mean once.
-        await this.page.getByRole('button', { name: 'Join incident' }).dblclick({ delay: 5 }).catch(() => undefined);
+        await this.page.goto(link, { timeout: 30_000 });
+        const box = this.page.getByRole('textbox').first();
+        const join = this.page.getByRole('button', { name: 'Join incident' });
+        // Under load the box can be re-rendered while typing; only go on with the name really in it.
+        for (let i = 1; ; i++) {
+          await box.fill(this.name);
+          await sleep(300);
+          if ((await box.inputValue()) === this.name && (await join.isEnabled())) break;
+          if (i === 3) throw new Error(`the name did not stay in the box (it reads "${await box.inputValue()}")`);
+          this.run.metrics['name typed again before joining'] = (this.run.metrics['name typed again before joining'] ?? 0) + 1;
+        }
+        // People double-click, about 120 ms apart. On a phone the network is slow, so the first
+        // request is still on its way when the second click lands (§8.3). On a fast local network
+        // the page has already moved on within ~30 ms, which no person could beat.
+        const cdp = this.phone ? await this.context.newCDPSession(this.page) : null;
+        if (cdp) {
+          await cdp.send('Network.enable');
+          await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 300, downloadThroughput: 200_000, uploadThroughput: 100_000 });
+          this.run.note('tester', `${this.name}'s phone is on a slow mobile network while joining (300 ms)`);
+        }
+        await Promise.all([join.click({ noWaitAfter: true, timeout: 5000 }), sleep(120).then(() => join.click({ noWaitAfter: true, force: true, timeout: 1500 })).catch(() => undefined)]);
         await this.page.waitForURL('**/incidents/**', { timeout: 20_000 });
+        if (cdp) {
+          await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+          await cdp.detach().catch(() => undefined);
+        }
         await this.page.getByRole('navigation', { name: 'Incident sections' }).waitFor({ timeout: 25_000 });
       },
       { kind: 'join' },
