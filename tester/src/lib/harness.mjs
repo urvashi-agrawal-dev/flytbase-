@@ -28,7 +28,7 @@ const FREEZE_MS = 15_000;
  * wrong (findings), with evidence. Knows nothing about what might be broken.
  */
 export class Run {
-  constructor({ out, seed, log = true }) {
+  constructor({ out, seed, log = true, freezeMs = FREEZE_MS }) {
     this.out = out;
     this.seed = seed;
     this.log = log;
@@ -48,7 +48,7 @@ export class Run {
     let last = Date.now();
     this.ticker = setInterval(() => {
       const now = Date.now();
-      if (now - last > FREEZE_MS) {
+      if (now - last > freezeMs) {
         this.freezes.push({ at: Number(((last - this.t0) / 1000).toFixed(1)), seconds: Math.round((now - last) / 1000) });
         this.save('running');
       }

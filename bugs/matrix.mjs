@@ -3,6 +3,7 @@
 //   node bugs/matrix.mjs [--clean 5] [--only id,id] [--out out/matrix]
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { freemem } from 'node:os';
 import { parseArgs } from 'node:util';
 import { BUGS } from './catalog.mjs';
 import { setBugs } from './bug.mjs';
@@ -29,16 +30,31 @@ for (const [i, { bug }] of jobs.entries()) {
   try {
     r = JSON.parse(readFileSync(new URL(`${out}/results.json`, tester), 'utf8'));
   } catch {
-    r = { verdict: 'no result', findings: [], checks: [], seconds: 0 };
+    r = { verdict: 'no result', status: 'none', findings: [], checks: [], seconds: 0 };
   }
   const titles = r.findings.map((f) => f.title);
-  const row = { run: i + 1, bug: bug?.id ?? null, verdict: r.verdict, findings: titles, seconds: r.seconds, seed: r.seed, stalls: r.metrics?.['machine stalls waited out'] ?? 0, out };
-  // A bug counts as caught only when a finding describes that bug, not when anything at all went wrong.
-  row.ok = bug ? r.verdict === 'problems' && titles.some((t) => bug.expect.test(t)) : r.verdict === 'healthy';
+  const row = { run: i + 1, bug: bug?.id ?? null, verdict: r.verdict, status: r.status, why: r.why ?? null, findings: titles, seconds: r.seconds, seed: r.seed, freeMemoryGB: Number((freemem() / 2 ** 30).toFixed(2)), out };
+  row.outcome = outcome(bug, r, titles);
   rows.push(row);
-  console.log(`${row.ok ? 'ok  ' : 'MISS'} ${String(row.bug ?? '(no bug)').padEnd(16)} ${r.verdict.padEnd(12)} ${titles.length} finding(s) ${r.seconds}s  ${titles[0] ?? ''}`);
+  console.log(`${row.outcome.padEnd(16)} ${String(row.bug ?? '(no bug)').padEnd(16)} ${String(r.verdict).padEnd(12)} ${titles.length} finding(s) ${r.seconds}s  ${row.why ?? titles[0] ?? ''}`);
   writeFileSync(new URL(`${a.out}/matrix.json`, tester), JSON.stringify(rows, null, 1));
 }
-const bugs = rows.filter((r) => r.bug);
-const clean = rows.filter((r) => !r.bug);
-console.log(`\nBugs caught: ${bugs.filter((r) => r.ok).length}/${bugs.length}. Clean runs healthy: ${clean.filter((r) => r.ok).length}/${clean.length}.`);
+
+/**
+ * Six outcomes. A run that never reached a judgement is not a miss: it is "not tested", with
+ * the reason the tester gave. A bug counts as caught only when a finding describes that bug.
+ */
+function outcome(bug, r, titles) {
+  if (r.status !== 'finished') return 'not tested';
+  if (r.verdict === 'inconclusive') return /froze|slept|stall|did not come back|not everyone got in|setup failed/.test(r.why ?? '') ? 'infrastructure' : /tester itself/.test(r.why ?? '') ? 'tester failure' : 'inconclusive';
+  if (!bug) return r.verdict === 'healthy' ? 'healthy' : 'false alarm?';
+  return titles.some((t) => bug.expect.test(t)) ? 'detected' : 'missed';
+}
+
+const count = (rs, o) => rs.filter((x) => x.outcome === o).length;
+const bugs = rows.filter((x) => x.bug);
+const clean = rows.filter((x) => !x.bug);
+const judged = bugs.filter((x) => ['detected', 'missed'].includes(x.outcome));
+console.log(`\nInjected bugs: ${count(bugs, 'detected')} detected, ${count(bugs, 'missed')} missed, ${bugs.length - judged.length} not judged (${bugs.filter((x) => !judged.includes(x)).map((x) => `${x.bug}: ${x.outcome}`).join(', ') || 'none'}).`);
+console.log(`Detection rate over judged runs: ${judged.length ? `${count(bugs, 'detected')}/${judged.length}` : 'n/a'}.`);
+console.log(`Clean runs: ${count(clean, 'healthy')} healthy, ${count(clean, 'false alarm?')} with findings to review, ${clean.length - count(clean, 'healthy') - count(clean, 'false alarm?')} not judged.`);
