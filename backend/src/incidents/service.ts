@@ -23,6 +23,7 @@ import { ContentRepo } from './repo-content.js';
 import { IncidentRepo } from './repo-incidents.js';
 import { PeopleRepo, toParticipant, type InvitationRecord, type ParticipantRow } from './repo-people.js';
 import type { TelemetryBridge } from './telemetry-bridge.js';
+import { bug } from '../bugs.js';
 import type { VideoAccess } from './video-access.js';
 import { idList, latLng, number, oneOf, text } from './validate.js';
 
@@ -288,7 +289,7 @@ export class IncidentService {
   }
 
   private admit(incidentId: string, name: string, role: 'commander' | 'responder', invitationId: string | null): SessionGrant {
-    if (this.people.nameTaken(incidentId, name)) throw new ApiError(409, 'name_taken', 'someone in this incident already uses that name');
+    if (!bug('double-join') && this.people.nameTaken(incidentId, name)) throw new ApiError(409, 'name_taken', 'someone in this incident already uses that name');
     if (this.people.participants(incidentId).filter((p) => p.left_at === null).length >= MAX_PARTICIPANTS) {
       throw new ApiError(409, 'full', 'this incident has reached its participant limit');
     }
@@ -320,11 +321,17 @@ export class IncidentService {
       this.incidents.close(incidentId, participant.name, now);
       this.record(incidentId, { type: 'incident.closed', actor: participant, summary: `${participant.name} closed the incident`, important: true, data: { drones: finalDrones } });
       this.people.revokeAllInvitations(incidentId, now);
-      for (const p of people) if (p.role === 'responder') this.people.revokeParticipantSessions(p.id, now);
+      if (!bug('close-leak')) for (const p of people) if (p.role === 'responder') this.people.revokeParticipantSessions(p.id, now);
     });
-    this.scopes.delete(incidentId);
-    this.opts.video?.end((v) => v.incidentId === incidentId);
+    if (!bug('close-leak')) {
+      this.scopes.delete(incidentId);
+      this.opts.video?.end((v) => v.incidentId === incidentId);
+    }
     const incident = this.getIncident(incidentId);
+    if (bug('close-leak')) {
+      this.out.toParticipants(people.filter((p) => p.role === 'commander').map((p) => p.id), INCIDENT_EVENTS.INCIDENT, incident);
+      return incident;
+    }
     this.out.toIncident(incidentId, INCIDENT_EVENTS.INCIDENT, incident);
     for (const p of people) {
       if (p.role === 'responder') this.out.endSession(p.id, 'incident_closed');
@@ -438,7 +445,7 @@ export class IncidentService {
     if (!s.ok) {
       throw new ApiError(401, s.code, s.code === 'session_expired' ? 'your session has expired' : 'your access to this incident has ended');
     }
-    if (s.participant.role === 'responder' && !this.incidents.isActive(s.incidentId)) {
+    if (!bug('close-leak') && s.participant.role === 'responder' && !this.incidents.isActive(s.incidentId)) {
       throw new ApiError(401, 'incident_closed', 'this incident has been closed');
     }
     return { incidentId: s.incidentId, participant: s.participant };

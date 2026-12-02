@@ -1,3 +1,4 @@
+import { bug } from '../bugs';
 import type { ActionAck, ActionRequest, IncidentAction } from '@cockpit/protocol';
 
 export interface OutboxItem extends ActionRequest {
@@ -30,6 +31,7 @@ export class Outbox {
   private items: OutboxItem[] = [];
   private busy = false;
   private stopped = false;
+  private heldOffline = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private deps: OutboxDeps) {
@@ -74,6 +76,13 @@ export class Outbox {
 
   /** Sends queued items in order, one at a time. Called again on every reconnect. */
   async flush(): Promise<void> {
+    // Injected bug: what was written while offline is thrown away on reconnect.
+    if (bug('outbox-drop') && this.deps.isConnected() && this.heldOffline) {
+      this.heldOffline = false;
+      this.set([]);
+      return;
+    }
+    if (!this.deps.isConnected()) this.heldOffline = this.items.length > 0;
     if (this.busy) return;
     this.busy = true;
     try {

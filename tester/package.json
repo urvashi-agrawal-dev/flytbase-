@@ -1,0 +1,15 @@
+{
+  "name": "incident-tester",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Tests the running product from its users' point of view and returns evidence.",
+  "scripts": {
+    "test:product": "node src/run.mjs",
+    "selftest": "node --test src/selftest/*.test.mjs"
+  },
+  "dependencies": {
+    "axe-core": "^4.10.0",
+    "playwright-core": "^1.50.0"
+  }
+}

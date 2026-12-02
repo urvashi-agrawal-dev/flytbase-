@@ -38,6 +38,7 @@ services:
       GUEST_URL: ${GUEST_URL:-http://localhost:4020}
       FRONTEND_URL: http://frontend:80
       VIDEO_WHEP_INTERNAL_URL: http://video:8889
+      ENABLE_BUGS: ${ENABLE_BUGS:-false}
       OPERATOR_KEY: ${OPERATOR_KEY:-flytbase-operator}
       PRESENCE_GRACE_MS: ${PRESENCE_GRACE_MS:-20000}
       FRESHNESS_FAST_MS: ${FRESHNESS_FAST_MS:-}

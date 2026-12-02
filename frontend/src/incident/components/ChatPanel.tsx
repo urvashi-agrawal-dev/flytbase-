@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { bug } from '../../bugs';
 import type { ChatMessage, MessageChannel, MessageContext } from '@cockpit/protocol';
 import { useAct, useIncident } from '../context';
 import { selectReadOnly, useIncidentStore } from '../incident.store';
@@ -99,7 +100,7 @@ function PendingMessages() {
                 </button>
               </small>
             ) : (
-              <small className="muted">{socket === 'connected' ? 'Sending…' : 'Waiting for connection. Not delivered yet.'}</small>
+              <small className="muted">{bug('false-sent') ? 'Sent' : socket === 'connected' ? 'Sending…' : 'Waiting for connection. Not delivered yet.'}</small>
             )}
           </li>
         ),
@@ -298,7 +299,7 @@ export function ChatPanel() {
           )}
           <ErrorText>{gone ? 'That person has left. Choose someone else.' : null}</ErrorText>
           <div className="ir-row">
-            <input value={body} maxLength={2000} placeholder="Write a message" aria-label="Message" onChange={(e) => setBody(e.target.value)} />
+            <input value={body} maxLength={2000} placeholder={bug('label-lost') ? undefined : 'Write a message'} aria-label={bug('label-lost') ? undefined : 'Message'} onChange={(e) => setBody(e.target.value)} />
             <button className="btn btn-primary" disabled={!body.trim() || gone}>
               Send
             </button>

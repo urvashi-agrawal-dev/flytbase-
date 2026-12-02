@@ -50,6 +50,7 @@ beforeAll(async () => {
     videoSampleFiles: ['/a.mp4'],
     incidents: { dataDir: ':memory:', operatorKey: KEY, freshness: DEFAULT_FRESHNESS, presenceGraceMs: 150, guestUrl: 'https://guest.example', whepInternalUrl: whepUrl },
     frontendUrl: whepUrl,
+    bugsEnabled: true,
   });
   await new Promise<void>((r) => app.httpServer.listen(0, r));
   const addr = app.httpServer.address();

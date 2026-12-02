@@ -173,7 +173,7 @@ function attach(viewer: Cesium.Viewer): () => void {
   draw();
   const unsubscribe = useIncidentStore.subscribe((s, prev) => {
     // Telemetry changes many times a second and is drawn by the cockpit map itself.
-    if (s.participants !== prev.participants || s.markers !== prev.markers || s.observations !== prev.observations || s.points !== prev.points || s.incident !== prev.incident || s.focus !== prev.focus) draw();
+    if (s.participants !== prev.participants || s.markers !== prev.markers || s.observations !== prev.observations || s.points !== prev.points || s.incident !== prev.incident || s.socket !== prev.socket || s.focus !== prev.focus) draw();
   });
   const timer = setInterval(draw, REFRESH_MS);
   return () => {
@@ -199,7 +199,7 @@ function deviceLink(deviceId: string): { current: boolean; note: string } {
   const device = s.devices.find((d) => d.id === deviceId);
   if (device?.type === 'dock') {
     const at = s.telemetry[deviceId]?.heartbeat?.receivedAt;
-    const current = s.simulatorConnected && at !== undefined && now - at <= s.freshness.slow.delayedMs;
+    const current = s.socket === 'connected' && s.simulatorConnected && at !== undefined && now - at <= s.freshness.slow.delayedMs;
     return { current, note: '' };
   }
   const link = droneLink(s, deviceId, now);

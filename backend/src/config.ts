@@ -40,5 +40,6 @@ export const config = {
     guestUrl: (env.GUEST_URL ?? 'http://localhost:4020').replace(/\/$/, ''),
     whepInternalUrl: env.VIDEO_WHEP_INTERNAL_URL || 'http://localhost:8889',
   },
+  bugsEnabled: env.ENABLE_BUGS === 'true',
   videoAutostart: (env.VIDEO_AUTOSTART ?? 'true') === 'true',
 };

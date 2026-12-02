@@ -1,3 +1,4 @@
+import { bug } from '../bugs.js';
 import type { ConnectionState } from '@cockpit/protocol';
 
 interface Entry {
@@ -41,6 +42,7 @@ export class Presence {
   disconnect(participantId: string, socketId: string): void {
     const e = this.entries.get(participantId);
     if (!e || !e.sockets.delete(socketId) || e.sockets.size > 0) return;
+    if (bug('ghost-presence')) return;
     this.set(participantId, e, 'reconnecting');
     e.timer = setTimeout(() => {
       e.timer = null;

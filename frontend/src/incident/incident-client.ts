@@ -67,6 +67,9 @@ export class IncidentClient {
       },
     });
 
+    // The browser knows at once; waiting for a missed ping would leave old data looking current.
+    window.addEventListener('offline', this.onOffline);
+
     const on = <T>(event: string, fn: (data: T) => void) => socket.on(event, fn);
 
     on<IncidentSnapshot>(INCIDENT_EVENTS.SNAPSHOT, (s) => {
@@ -123,7 +126,12 @@ export class IncidentClient {
     this.end('left');
   }
 
+  private onOffline = (): void => {
+    this.socket?.io.engine?.close();
+  };
+
   close(): void {
+    window.removeEventListener('offline', this.onOffline);
     this.outbox.stop();
     const socket = this.socket;
     this.socket = null;

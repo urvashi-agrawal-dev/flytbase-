@@ -1,5 +1,6 @@
 import { classifyAge, droneFreshness } from '@cockpit/protocol';
 import type { Freshness, Participant } from '@cockpit/protocol';
+import { bug } from '../bugs';
 import type { IncidentState } from './incident.store';
 
 export const label = (s: string): string => s.replace(/_/g, ' ');
@@ -25,9 +26,12 @@ export const clockTime = (ms: number): string => new Date(ms).toLocaleTimeString
 export const dateTime = (ms: number): string => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 export const coords = (p: { lat: number; lng: number }): string => `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
 
-export type LinkState = Pick<IncidentState, 'telemetry' | 'devices' | 'simulatorConnected' | 'freshness'>;
+export type LinkState = Pick<IncidentState, 'telemetry' | 'devices' | 'simulatorConnected' | 'freshness' | 'socket'>;
 
+/** Disconnected also when this page has lost its connection: it cannot know what is current. */
 export function droneLink(s: LinkState, droneId: string, now: number): Freshness {
+  if (s.socket !== 'connected' && s.devices.some((d) => d.id === droneId)) return 'disconnected';
+  if (bug('stale-live') && s.telemetry[droneId]?.heartbeat && s.simulatorConnected) return 'live';
   return droneFreshness(s.telemetry[droneId], {
     now,
     simulatorConnected: s.simulatorConnected,
@@ -44,8 +48,9 @@ export function lastUpdate(s: LinkState, deviceId: string): number | null {
 }
 
 /** A position stays visible after sharing stops, but is never called live unless it really is. */
-export function locationFreshness(p: Participant, now: number, s: Pick<IncidentState, 'freshness'>): Freshness {
+export function locationFreshness(p: Participant, now: number, s: Pick<IncidentState, 'freshness' | 'socket'>): Freshness {
   if (!p.location) return 'unavailable';
+  if (s.socket !== 'connected') return 'disconnected';
   const byAge = classifyAge(now - p.location.at, s.freshness.location);
   if (p.leftAt !== null || p.connection === 'disconnected') return 'disconnected';
   if (p.locationStatus !== 'sharing') return 'stale';
@@ -61,7 +66,7 @@ export interface ActiveAlert {
   target: { kind: 'marker' | 'drone'; id: string };
 }
 
-const DRONE_ALERT_WINDOW_MS = 10 * 60_000;
+export const DRONE_ALERT_WINDOW_MS = 10 * 60_000;
 
 export function activeAlerts(s: IncidentState, now: number): ActiveAlert[] {
   const out: ActiveAlert[] = [];

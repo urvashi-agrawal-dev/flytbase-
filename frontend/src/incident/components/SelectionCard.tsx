@@ -11,6 +11,7 @@ function MarkerDetail({ id }: { id: string }) {
   const m = useIncidentStore((s) => s.markers[id]);
   const me = useIncidentStore((s) => s.me);
   const readOnly = useIncidentStore(selectReadOnly);
+  const select = useIncidentStore((s) => s.select);
   const act = useAct();
   if (!m) return null;
   const canRemove = !readOnly && m.removedAt === null && (me?.role === 'commander' || me?.id === m.createdBy);
@@ -33,7 +34,10 @@ function MarkerDetail({ id }: { id: string }) {
         {m.removedAt !== null && <> · cleared {dateTime(m.removedAt)}</>}
       </div>
       {canRemove && (
-        <button type="button" className="btn btn-small" onClick={() => act({ kind: 'marker.remove', markerId: m.id })}>
+        <button type="button" className="btn btn-small" onClick={() => {
+            act({ kind: 'marker.remove', markerId: m.id });
+            select(null);
+          }}>
           Clear from map
         </button>
       )}
