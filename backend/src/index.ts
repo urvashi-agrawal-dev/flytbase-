@@ -12,11 +12,14 @@ const { httpServer, gateway, sim, video } = createApp({
   videoSampleFiles: config.videoSampleFiles,
   incidents: config.incidents,
   frontendUrl: config.frontendUrl,
+  bugsEnabled: config.bugsEnabled,
 });
 
 if (config.incidents.operatorKey === DEFAULT_OPERATOR_KEY) {
   console.warn('[backend] OPERATOR_KEY is the public default; set your own before exposing this server');
 }
+
+if (config.bugsEnabled) console.warn('[backend] bug injection is available (ENABLE_BUGS=true); never use this outside testing');
 
 httpServer.listen(config.port, config.operatorBind, () => {
   console.log(`[backend] listening on :${config.port}  (dashboard: http://localhost:${config.port}/dashboard)`);

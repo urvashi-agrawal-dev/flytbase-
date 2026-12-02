@@ -163,7 +163,8 @@ export const useIncidentStore = create<IncidentState>((set) => ({
       return last > s.readSeq ? { readSeq: last } : s;
     }),
 
-  setTool: (tool) => set({ tool, points: [] }),
+  // Starting to add something closes the details card, which would cover the map on a phone.
+  setTool: (tool) => set((s) => ({ tool, points: [], selection: tool ? null : s.selection })),
   addPoint: (p) => set((s) => ({ points: s.tool === 'zone' ? [...s.points, p] : [p] })),
   setPoints: (points) => set({ points }),
   select: (selection) => set({ selection }),

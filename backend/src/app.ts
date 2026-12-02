@@ -8,6 +8,7 @@ import { controlRouter } from './control/router.js';
 import { FaultController } from './control/faults.js';
 import { SimClient } from './control/sim-client.js';
 import { VideoController } from './control/video.js';
+import { bugsReadRouter, bugsWriteRouter } from './bugs.js';
 import { createGateway } from './gateway.js';
 import { originAllowed } from './socket/origin.js';
 import { RetainedStore } from './socket/retained.js';
@@ -25,6 +26,7 @@ export interface AppOptions {
   videoSampleFiles: string[];
   incidents: IncidentOptions;
   frontendUrl: string;
+  bugsEnabled: boolean;
 }
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -107,6 +109,8 @@ export function createApp(opts: AppOptions) {
     if (!originAllowed(req, opts.corsOrigin)) return void res.status(403).json({ error: 'this page may not control drones' });
     next();
   });
+  app.use(bugsReadRouter());
+  app.use(bugsWriteRouter(opts.bugsEnabled, (req) => originAllowed(req, opts.corsOrigin)));
   app.use('/api/control', controlRouter(sim, video, faults));
 
   incidents = attachIncidents(opts.incidents, {

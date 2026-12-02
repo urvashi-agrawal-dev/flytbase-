@@ -1,5 +1,6 @@
 import { HAZARD_TYPES, INCIDENT_EVENTS, MARKER_CATEGORIES, SEVERITIES, ZONE_TYPES } from '@cockpit/protocol';
 import type { ActionRequest, CreateMarkerInput, IncidentAction, MessageChannel, MessageContext } from '@cockpit/protocol';
+import { bug } from '../bugs.js';
 import { ApiError, badRequest, notFound } from './errors.js';
 import type { Actor, IncidentService } from './service.js';
 import { idList, latLng, number, oneOf, optionalLatLng, text } from './validate.js';
@@ -94,8 +95,12 @@ function sendMessage(svc: IncidentService, actor: Actor, clientId: string, a: Of
     context: messageContext(svc, actor, a.context),
     now: svc.now(),
   });
-  if (to.members) svc.sendTo(to.members, INCIDENT_EVENTS.MESSAGE, message);
-  else svc.broadcast(actor.incidentId, INCIDENT_EVENTS.MESSAGE, message);
+  const announce = () => {
+    if (to.members && !bug('dm-leak')) svc.sendTo(to.members, INCIDENT_EVENTS.MESSAGE, message);
+    else svc.broadcast(actor.incidentId, INCIDENT_EVENTS.MESSAGE, message);
+  };
+  if (bug('slow-fanout')) setTimeout(announce, 6000);
+  else announce();
   svc.record(actor.incidentId, {
     type: 'message',
     actor: actor.participant,
@@ -151,6 +156,7 @@ function parseMarker(m: CreateMarkerInput | undefined): Required<CreateMarkerInp
 function createMarker(svc: IncidentService, actor: Actor, input: CreateMarkerInput): string {
   const marker = svc.content.addMarker(actor.incidentId, actor.participant.id, parseMarker(input), svc.now());
   svc.broadcast(actor.incidentId, INCIDENT_EVENTS.MARKER, marker);
+  if (bug('dup-marker')) svc.broadcast(actor.incidentId, INCIDENT_EVENTS.MARKER, { ...marker, id: `${marker.id}-2` });
   const what =
     marker.category === 'hazard'
       ? `reported a hazard: ${label(marker.subtype)}`
@@ -160,10 +166,11 @@ function createMarker(svc: IncidentService, actor: Actor, input: CreateMarkerInp
           ? 'set a staging point'
           : 'added a map note';
   const detail = marker.title || marker.description;
+  const author = bug('wrong-author') ? svc.people.participants(actor.incidentId)[0] : actor.participant;
   svc.record(actor.incidentId, {
     type: 'marker.created',
-    actor: actor.participant,
-    summary: `${actor.participant.name} ${what}${detail ? ` (${detail})` : ''}`,
+    actor: author,
+    summary: `${author.name} ${what}${detail ? ` (${detail})` : ''}`,
     important: marker.category !== 'note',
     data: { markerId: marker.id, category: marker.category, subtype: marker.subtype, severity: marker.severity, location: marker.location },
   });

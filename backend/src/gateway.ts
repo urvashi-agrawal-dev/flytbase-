@@ -1,6 +1,7 @@
 import { createServer, request, type ClientRequest, type IncomingMessage, type Server as HttpServer } from 'node:http';
 import express, { type Response, type Router } from 'express';
 import type { Server as IoServer } from 'socket.io';
+import { bugsReadRouter } from './bugs.js';
 import { apiErrorHandler } from './incidents/errors.js';
 
 export interface GatewayOptions {
@@ -33,6 +34,7 @@ export function createGateway(opts: GatewayOptions): HttpServer {
     next();
   });
   app.use(express.json());
+  app.use(bugsReadRouter());
   app.use(opts.guestApi);
   app.use('/api', (_req, res) => void res.status(404).json({ error: 'not found', code: 'not_found' }));
 

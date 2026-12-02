@@ -113,6 +113,11 @@
 .ir-attrs dt { color: var(--text-2); }
 .ir-attrs dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
+.ir-warnings { padding: 6px 10px; border-top: 1px solid var(--outline-primary); font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.ir-warnings span { font-size: 11px; color: var(--text-2); }
+.ir-warnings .lvl-warning { color: var(--caution-30); }
+.ir-warnings .lvl-error { color: var(--error-50); }
+
 /* Video */
 .ir-video { margin: 0 0 8px; border: 1px solid var(--outline-primary); border-radius: 6px; overflow: hidden; background: #000; }
 .ir-video-frame { position: relative; aspect-ratio: 16 / 9; }
@@ -245,3 +250,6 @@
   .ir-page-main { padding: 12px; }
   .ir-history-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Injected bug: a fixed width that nobody notices on a desktop. */
+@media (max-width: 800px) { .bug-phone-overflow .ir-compose { width: 560px; } }

@@ -219,3 +219,4 @@ export interface ActiveFault {
 }
 
 export * from './incident.js';
+export * from './bugs.js';

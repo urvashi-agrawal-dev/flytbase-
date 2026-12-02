@@ -9,7 +9,7 @@ import { DroneCard, flatten } from './DronesPanel';
 const drone = { id: 'drone-1', type: 'drone' as const, name: 'Drone 1' };
 
 function show(samples: DeviceSamples | undefined) {
-  useIncidentStore.setState({ devices: [drone], simulatorConnected: true, telemetry: samples ? { 'drone-1': samples } : {} });
+  useIncidentStore.setState({ devices: [drone], simulatorConnected: true, socket: 'connected', telemetry: samples ? { 'drone-1': samples } : {} });
   return render(
     <IncidentContext.Provider value={{ api: incidentApi('i', 't'), client: null, location: null }}>
       <DroneCard drone={drone} open onToggle={() => undefined} />

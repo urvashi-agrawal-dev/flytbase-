@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import { bug } from '../../bugs';
 import { ON_CHANGE_ATTRIBUTES, classifyAge, freshnessSource } from '@cockpit/protocol';
 import type { BatteryPayload, DeviceInfo, DeviceSamples, FlightStatusPayload, GlobalPositionPayload, AttitudePayload } from '@cockpit/protocol';
 import { useTelemetryStore } from '../../store/telemetry.store';
 import { useNow } from '../clock';
 import { useIncident } from '../context';
 import { selectReadOnly, useIncidentStore } from '../incident.store';
-import { droneLink, label, lastUpdate, titleCase } from '../status';
+import { DRONE_ALERT_WINDOW_MS, ago, coords, droneLink, label, lastUpdate, titleCase } from '../status';
 import { DroneVideo } from './DroneVideo';
 import { ErrorText, FreshnessBadge, Panel, useRequest } from './ui';
 
@@ -60,12 +61,16 @@ function Attributes({ samples, linked }: { samples: DeviceSamples; linked: boole
 export function DroneCard({ drone, open, onToggle }: { drone: DeviceInfo; open: boolean; onToggle: () => void }) {
   const now = useNow();
   const samples = useIncidentStore((s) => s.telemetry[drone.id]);
+  const firstDroneId = useIncidentStore((s) => s.incident?.droneIds[0] ?? drone.id);
+  const batterySamples = useIncidentStore((s) => s.telemetry[bug('battery-crossed') ? firstDroneId : drone.id]);
   const link = useIncidentStore((s) => droneLink(s, drone.id, now));
   const at = useIncidentStore((s) => lastUpdate(s, drone.id));
-  const linked = useIncidentStore((s) => s.simulatorConnected);
+  const linked = useIncidentStore((s) => s.simulatorConnected && s.socket === 'connected');
+  const allAlerts = useIncidentStore((s) => s.droneAlerts);
+  const warnings = allAlerts.filter((a) => a.deviceId === drone.id && a.level !== 'info' && now - a.timestamp < DRONE_ALERT_WINDOW_MS);
   const focusOn = useIncidentStore((s) => s.focusOn);
   const pos = samples?.global_position?.payload as Partial<GlobalPositionPayload> | null | undefined;
-  const battery = samples?.battery?.payload as Partial<BatteryPayload> | null | undefined;
+  const battery = batterySamples?.battery?.payload as Partial<BatteryPayload> | null | undefined;
   const flight = samples?.flight_status?.payload as Partial<FlightStatusPayload> | null | undefined;
   const attitude = samples?.attitude?.payload as Partial<AttitudePayload> | null | undefined;
   const p = pos?.position;
@@ -103,6 +108,18 @@ export function DroneCard({ drone, open, onToggle }: { drone: DeviceInfo; open: 
           <b>{num(p?.gps_satellites, 'sats')}</b>
         </div>
       </div>
+      <div className="ir-warnings">
+        <span>Warnings</span>
+        {warnings.length === 0 ? (
+          <b>None</b>
+        ) : (
+          warnings.map((a, i) => (
+            <b key={`${a.timestamp}-${i}`} className={`lvl-${a.level}`}>
+              {a.message} ({ago(now - a.timestamp)})
+            </b>
+          ))
+        )}
+      </div>
       {!current && samples?.global_position && <p className="ir-old-note">Last known values, not current.</p>}
       {open && (
         <div className="ir-drone-body">
@@ -112,6 +129,7 @@ export function DroneCard({ drone, open, onToggle }: { drone: DeviceInfo; open: 
               Show on map
             </button>
           )}
+          {typeof p?.latitude === 'number' && typeof p.longitude === 'number' && <p className="muted">Position {coords({ lat: p.latitude, lng: p.longitude })}</p>}
           <h3>All telemetry</h3>
           <Attributes samples={samples ?? {}} linked={linked} />
         </div>

@@ -7,6 +7,7 @@ import { feedMap, isMappable } from './map-feed';
 import { Outbox, type OutboxItem } from './outbox';
 import { activeAlerts, droneLink, locationFreshness } from './status';
 import { FrameCounter } from './use-video-freshness';
+import type { SocketStatus } from '../socket/reconnect';
 import { useTelemetryStore } from '../store/telemetry.store';
 
 const NOW = 1_000_000;
@@ -182,6 +183,7 @@ describe('freshness in the UI', () => {
     telemetry: { 'drone-1': { heartbeat: sample(at), global_position: sample(at) } },
     devices: [{ id: 'drone-1', type: 'drone' as const, name: 'D' }],
     simulatorConnected,
+    socket: 'connected' as SocketStatus,
     freshness: DEFAULT_FRESHNESS,
   });
 
@@ -191,10 +193,12 @@ describe('freshness in the UI', () => {
     expect(droneLink(state(NOW), 'drone-1', NOW + 9000)).toBe('stale');
     expect(droneLink(state(NOW, false), 'drone-1', NOW)).toBe('disconnected');
     expect(droneLink(state(NOW), 'drone-9', NOW)).toBe('unavailable');
+    expect(droneLink({ ...state(NOW), socket: 'reconnecting' }, 'drone-1', NOW)).toBe('disconnected');
   });
 
   it('never calls an old or orphaned position live', () => {
-    const f = { freshness: DEFAULT_FRESHNESS };
+    const f = { freshness: DEFAULT_FRESHNESS, socket: 'connected' as SocketStatus };
+    expect(locationFreshness(person(), NOW, { ...f, socket: 'reconnecting' })).toBe('disconnected');
     expect(locationFreshness(person(), NOW, f)).toBe('live');
     expect(locationFreshness(person(), NOW + 30_000, f)).toBe('delayed');
     expect(locationFreshness(person(), NOW + 90_000, f)).toBe('stale');

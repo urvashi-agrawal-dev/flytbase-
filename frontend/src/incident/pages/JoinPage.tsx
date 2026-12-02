@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { bug } from '../../bugs';
 import { incidentApi, joinApi, RequestError, type InvitationPreview } from '../api';
 import { ErrorText, SeverityBadge, useRequest } from '../components/ui';
 import { clearSession, loadSession, saveSession, type StoredSession } from '../session';
@@ -90,7 +91,7 @@ export function JoinPage() {
           </label>
           <p className="muted">Everyone in the incident sees this name. No account is needed.</p>
           <ErrorText>{error}</ErrorText>
-          <button className={`btn ${existing ? '' : 'btn-primary'}`} disabled={busy || !name.trim()}>
+          <button className={`btn ${existing ? '' : 'btn-primary'}`} disabled={(!bug('double-join') && busy) || !name.trim()}>
             Join incident
           </button>
         </form>
