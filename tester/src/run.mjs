@@ -2,7 +2,7 @@
 // Exit code: 0 healthy, 1 problems found, 2 inconclusive (the product could not be tested).
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { Run, sleep } from './lib/harness.mjs';
+import { Run, sleep, within } from './lib/harness.mjs';
 import { Truth } from './lib/truth.mjs';
 import { writeReport } from './lib/report.mjs';
 import { story } from './scenarios.mjs';
@@ -42,12 +42,16 @@ try {
 const traces = [];
 for (const u of [...run.users.values()]) {
   const file = `trace-${u.name}.zip`;
-  await u.close({ trace: run.findings.length ? join(out, file) : undefined });
-  if (run.findings.length) traces.push(file);
+  const keep = run.findings.length > 0 || run.doubts() !== null;
+  await within(30_000, u.close({ trace: keep ? join(out, file) : undefined }), `closing ${u.name}'s browser`).catch(() => undefined);
+  if (keep) traces.push(file);
 }
-// Too many stalls and the machine, not the product, is what was measured.
-if (!error && run.findings.length && (run.metrics['machine stalls waited out'] ?? 0) > 5) error = `this machine stalled ${run.metrics['machine stalls waited out']} times; results are not reliable`;
-const result = run.finish({ error, traces, config: { explore: cfg.explore, soak: cfg.soak } });
+const result = run.finish({ ...(error ? { error } : {}), traces, config: { explore: cfg.explore, soak: cfg.soak } });
 writeReport(out, result);
-console.log(`\n${result.verdict.toUpperCase()}: ${result.checks.length} checks, ${result.findings.length} problem(s), ${result.seconds} s${error ? `\n${error}` : ''}\nReport: ${join(out, 'report.html')}`);
+console.log(
+  `\n${result.verdict.toUpperCase()}: ${result.checks.length} checks, ${result.findings.length} problem(s), ${result.seconds} s` +
+    (result.why ? `\nNot to be trusted because: ${result.why}` : '') +
+    (result.skipped.length ? `\nSkipped: ${result.skipped.map((x) => `${x.scenario} (${x.reason})`).join('; ')}` : '') +
+    `\nReport: ${join(out, 'report.html')}`,
+);
 process.exit(result.verdict === 'healthy' ? 0 : result.verdict === 'problems' ? 1 : 2);

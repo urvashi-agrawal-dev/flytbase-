@@ -31,7 +31,10 @@ article{border:1px solid #444;border-left:4px solid #f8473a;border-radius:8px;pa
 dl{display:grid;grid-template-columns:110px 1fr;gap:4px 12px;margin:0 0 8px}dt{color:#9a9aa0}dd{margin:0;overflow-wrap:anywhere}.bad{color:#fb9189}.ok{color:#78cea7}
 ol{margin:6px 0;padding-left:22px;font-size:13px}time{color:#9a9aa0;font-variant-numeric:tabular-nums}.shots{display:flex;gap:10px;flex-wrap:wrap}figure{margin:0}.shots img{height:190px;border-radius:6px;border:1px solid #444}figcaption{font-size:12px;color:#9a9aa0}
 </style><h1>Live Incident Response: product test</h1>
-<div class="verdict ${r.verdict}"><b>${r.verdict.toUpperCase()}</b> · ${r.checks.length} checks, ${r.findings.length} problem${r.findings.length === 1 ? '' : 's'} · ${r.seconds} s · seed ${r.seed} · ${esc(r.startedAt)}${r.error ? `<br>${esc(r.error)}` : ''}</div>
+<div class="verdict ${r.verdict}"><b>${r.verdict.toUpperCase()}</b> · ${r.checks.length} checks, ${r.findings.length} problem${r.findings.length === 1 ? '' : 's'} · ${r.seconds} s · seed ${r.seed} · ${esc(r.startedAt)}${r.why ? `<br>Not to be trusted because: ${esc(r.why)}` : ''}</div>
+${r.skipped?.length ? `<h2>Skipped</h2><ul>${r.skipped.map((x) => `<li>${esc(x.scenario)}: ${esc(x.reason)}</li>`).join('')}</ul>` : ''}
+${r.testerErrors?.length ? `<h2>Tester errors (not product problems)</h2><ul>${r.testerErrors.map((x) => `<li>${esc(x.scenario)}: ${esc(x.error)}</li>`).join('')}</ul>` : ''}
+${r.freezes?.length ? `<h2>Machine froze</h2><ul>${r.freezes.map((x) => `<li>at ${x.at} s for ${x.seconds} s</li>`).join('')}</ul>` : ''}
 <p>Repeat this run: <code>npm run test:product -- --seed ${r.seed} --explore ${r.config?.explore ?? ''}</code>${r.traces?.length ? ` · Screen recordings: ${r.traces.map((t) => `<a href="${esc(t)}">${esc(t)}</a>`).join(', ')}` : ''}</p>
 ${r.findings.length ? `<h2>Problems</h2>${findings}` : ''}
 <h2>Coverage</h2><table><tr><th>Level</th><th>Category</th><th>Checks</th><th>Problems</th></tr>${rows}</table>

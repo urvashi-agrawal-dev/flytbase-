@@ -1,10 +1,27 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The person could not do what they came to do. A product problem, not a harness error. */
 export class Blocked extends Error {}
+
+/** The product could not be tested at all from here on. Ends the run as inconclusive. */
+export class CannotTest extends Error {}
+
+/** A precondition for one part of the story was not met; that part is skipped, the rest goes on. */
+export class Skip extends Error {}
+
+/** Rejects if `promise` takes longer than `ms`. Nothing the tester waits for may wait forever. */
+export function within(ms, promise, what) {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms / 1000} s`)), ms)))]).finally(() => clearTimeout(timer));
+}
+
+/** A step that runs longer than this is a tester problem, not something to wait out. */
+const STEP_LIMIT_MS = 240_000;
+/** A gap this long between ticks of a 1 s timer means the machine froze or slept. */
+const FREEZE_MS = 15_000;
 
 /**
  * One run of the whole suite: what was done (ledger), what was checked, what was
@@ -19,10 +36,26 @@ export class Run {
     this.ledger = [];
     this.checks = [];
     this.findings = [];
+    this.skipped = [];
+    this.testerErrors = [];
+    this.freezes = [];
     this.metrics = {};
     this.users = new Map();
     this.scenario = '';
+    this.cannotTest = null;
     mkdirSync(join(out, 'evidence'), { recursive: true });
+    // A frozen or sleeping machine shows up as a gap between ticks.
+    let last = Date.now();
+    this.ticker = setInterval(() => {
+      const now = Date.now();
+      if (now - last > FREEZE_MS) {
+        this.freezes.push({ at: Number(((last - this.t0) / 1000).toFixed(1)), seconds: Math.round((now - last) / 1000) });
+        this.save('running');
+      }
+      last = now;
+    }, 1000);
+    this.ticker.unref();
+    this.save('running');
   }
 
   at() {
@@ -32,6 +65,7 @@ export class Run {
   note(who, what, data = {}) {
     const e = { t: Number(this.at().toFixed(1)), wall: Date.now(), scenario: this.scenario, who, what, ...data };
     this.ledger.push(e);
+    this.progress(`${who}: ${what}`);
     return e;
   }
 
@@ -44,23 +78,47 @@ export class Run {
       return r;
     } catch (err) {
       e.failed = String(err.message).split('\n')[0].slice(0, 200);
+      if (err instanceof CannotTest || err instanceof Skip) throw err;
       throw new Blocked(`${user.name} could not ${what}: ${e.failed}`);
     }
   }
 
-  async scenarioStep(name, moment, fn) {
+  /**
+   * One part of the story. `setup: true` means nothing after it can be judged if it fails.
+   * Only a person being unable to do something is reported as a product problem; the tester's
+   * own errors and unmet preconditions are reported as such.
+   */
+  async scenarioStep(name, moment, fn, { setup = false, limit = STEP_LIMIT_MS } = {}) {
+    if (this.cannotTest) return;
     this.scenario = name;
     if (this.log) console.log(`\n${name}  (${moment})`);
+    this.progress('started');
     try {
-      await fn();
+      await within(limit, fn(), `"${name}"`);
     } catch (err) {
-      if (!(err instanceof Blocked)) err = new Blocked(`${err.message}`.split('\n')[0]);
-      await this.record(
-        { req: 'G1/workflow', level: 1, category: 'End-to-end workflow', title: `"${name}" could not be completed`, expected: 'The person can finish what they set out to do', truth: 'scripted intent' },
-        false,
-        err.message,
-      );
+      const message = String(err.message).split('\n')[0];
+      if (err instanceof Skip) {
+        this.skipped.push({ scenario: name, reason: message });
+        if (this.log) console.log(`  SKIP ${message}`);
+      } else if (err instanceof CannotTest || (setup && !(err instanceof Blocked))) {
+        this.cannotTest = `${name}: ${message}`;
+      } else if (setup) {
+        // Setup is where everyone gets in. If that fails the rest of the story cannot be judged,
+        // whether the product or the machine was at fault; the evidence is kept either way.
+        await this.record(this.#workflow(name), false, message);
+        this.cannotTest = `setup failed in "${name}": ${message}`;
+      } else if (err instanceof Blocked) {
+        await this.record(this.#workflow(name), false, message);
+      } else {
+        this.testerErrors.push({ scenario: name, error: message });
+        if (this.log) console.log(`  TESTER ERROR ${message}`);
+      }
     }
+    this.save('running');
+  }
+
+  #workflow(name) {
+    return { req: 'G1/workflow', level: 1, category: 'End-to-end workflow', title: `"${name}" could not be completed`, expected: 'The person can finish what they set out to do', truth: 'scripted intent' };
   }
 
   /**
@@ -72,6 +130,7 @@ export class Run {
     let value;
     let ok = false;
     const started = Date.now();
+    this.progress(`checking: ${c.title}`);
     do {
       ({ value, ok } = await this.#read(c));
       if (ok) break;
@@ -97,6 +156,7 @@ export class Run {
     const end = Date.now() + c.during;
     let badSince = null;
     let last;
+    this.progress(`watching: ${c.title}`);
     while (Date.now() < end) {
       const { value, ok } = await this.#read(c);
       if (ok) badSince = null;
@@ -124,7 +184,7 @@ export class Run {
 
   async #read(c) {
     try {
-      const value = await c.read();
+      const value = await within(20_000, c.read(), 'reading the screen');
       return { value, ok: !!c.pass(value) };
     } catch (err) {
       return { value: `could not be read: ${String(err.message).split('\n')[0].slice(0, 160)}`, ok: false };
@@ -140,6 +200,7 @@ export class Run {
       if (this.log) console.log(`        expected: ${c.expected}\n        observed: ${String(observed).slice(0, 300)}`);
       this.findings.push({ ...r, expected: c.expected, observed, truth: c.truth, data: c.data, screenshots: await this.#screens(r.id), leadingUp: this.ledger.slice(-14) });
     }
+    this.save('running');
     return ok;
   }
 
@@ -149,7 +210,7 @@ export class Run {
       if (u.page.isClosed()) continue;
       const file = `evidence/${String(id).padStart(3, '0')}-${u.name.replace(/\W+/g, '-')}.jpg`;
       try {
-        await u.page.screenshot({ path: join(this.out, file), type: 'jpeg', quality: 70, timeout: 8000 });
+        await within(10_000, u.page.screenshot({ path: join(this.out, file), type: 'jpeg', quality: 70, timeout: 8000 }), 'screenshot');
         out.push({ who: u.name, file });
       } catch {
         // A page that cannot be photographed is not worth losing the finding over.
@@ -158,11 +219,46 @@ export class Run {
     return out;
   }
 
-  finish(extra) {
-    const verdict = extra.error ? 'inconclusive' : this.findings.length ? 'problems' : 'healthy';
-    const result = { verdict, seed: this.seed, startedAt: new Date(this.t0).toISOString(), seconds: Math.round(this.at()), checks: this.checks, findings: this.findings, metrics: this.metrics, ledger: this.ledger, ...extra };
-    writeFileSync(join(this.out, 'results.json'), JSON.stringify(result, null, 1));
+  /** Why this run cannot be trusted, or null. */
+  doubts() {
+    const reasons = [];
+    if (this.cannotTest) reasons.push(this.cannotTest);
+    if (this.freezes.length) reasons.push(`the machine froze or slept ${this.freezes.length} time(s), longest ${Math.max(...this.freezes.map((f) => f.seconds))} s`);
+    if (this.testerErrors.length) reasons.push(`the tester itself failed in ${this.testerErrors.map((e) => `"${e.scenario}"`).join(', ')}`);
+    if ((this.metrics['machine stalls waited out'] ?? 0) > 3) reasons.push(`browsers lost the network by themselves ${this.metrics['machine stalls waited out']} times`);
+    return reasons.length ? reasons.join('; ') : null;
+  }
+
+  #result(status, extra = {}) {
+    const doubt = extra.error ?? this.doubts();
+    const verdict = status === 'running' ? 'incomplete' : doubt ? 'inconclusive' : this.findings.length ? 'problems' : 'healthy';
+    return { verdict, status, why: doubt, seed: this.seed, startedAt: new Date(this.t0).toISOString(), seconds: Math.round(this.at()), checks: this.checks, findings: this.findings, skipped: this.skipped, testerErrors: this.testerErrors, freezes: this.freezes, metrics: this.metrics, ledger: this.ledger, ...extra };
+  }
+
+  /** Written after every check, so a run that is killed still leaves its evidence. */
+  save(status, extra) {
+    const result = this.#result(status, extra);
+    const file = join(this.out, 'results.json');
+    try {
+      writeFileSync(`${file}.tmp`, JSON.stringify(result, null, 1));
+      renameSync(`${file}.tmp`, file);
+    } catch {
+      // A failed save is retried at the next check.
+    }
     return result;
+  }
+
+  progress(doing) {
+    try {
+      writeFileSync(join(this.out, 'progress.json'), JSON.stringify({ at: Number(this.at().toFixed(1)), wall: new Date().toISOString(), scenario: this.scenario, doing }));
+    } catch {
+      // Only a hint for a stuck run.
+    }
+  }
+
+  finish(extra) {
+    clearInterval(this.ticker);
+    return this.save('finished', extra);
   }
 }
 
