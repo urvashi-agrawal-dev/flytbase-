@@ -38,6 +38,7 @@ export class Run {
     this.findings = [];
     this.skipped = [];
     this.testerErrors = [];
+    this.unresponsive = [];
     this.freezes = [];
     this.metrics = {};
     this.users = new Map();
@@ -97,9 +98,20 @@ export class Run {
       await within(limit, fn(), `"${name}"`);
     } catch (err) {
       const message = String(err.message).split('\n')[0];
-      if (err instanceof Skip) {
+      // A browser that waited in vain says little about the product if the browsers had stopped
+      // responding at the time: that is the machine. Only with responsive browsers is it a finding.
+      const timedOut = /Timeout \d+ms exceeded|aborted due to timeout/.test(message);
+      if (timedOut && !(err instanceof Skip) && !(await this.#browsersResponsive())) {
+        this.unresponsive.push({ scenario: name, error: message });
+        if (this.log) console.log(`  BROWSERS NOT RESPONDING ${message}`);
+        if (setup) this.cannotTest = `setup failed in "${name}": the browsers stopped responding (${message})`;
+      } else if (err instanceof Skip) {
         this.skipped.push({ scenario: name, reason: message });
         if (this.log) console.log(`  SKIP ${message}`);
+      } else if (timedOut && !(err instanceof Blocked) && !(err instanceof CannotTest)) {
+        // Responsive browsers, yet something a person needed never became usable: report it.
+        await this.record(this.#workflow(name), false, message);
+        if (setup) this.cannotTest = `setup failed in "${name}": ${message}`;
       } else if (err instanceof CannotTest || (setup && !(err instanceof Blocked))) {
         this.cannotTest = `${name}: ${message}`;
       } else if (setup) {
@@ -170,6 +182,15 @@ export class Run {
     return this.record(c, true, undefined);
   }
 
+  /** Can every browser that should be online still answer within a few seconds? */
+  async #browsersResponsive() {
+    for (const u of this.users.values()) {
+      if (u.cutOff || u.page.isClosed()) continue;
+      if (!(await u.online())) return false;
+    }
+    return true;
+  }
+
   /** True when some browser had lost the network by itself; waits until it is back. */
   async #waitForMachine() {
     let stalled = false;
@@ -224,6 +245,7 @@ export class Run {
     const reasons = [];
     if (this.cannotTest) reasons.push(this.cannotTest);
     if (this.freezes.length) reasons.push(`the machine froze or slept ${this.freezes.length} time(s), longest ${Math.max(...this.freezes.map((f) => f.seconds))} s`);
+    if (this.unresponsive.length) reasons.push(`the browsers stopped responding in ${this.unresponsive.map((e) => `"${e.scenario}"`).join(', ')}`);
     if (this.testerErrors.length) reasons.push(`the tester itself failed in ${this.testerErrors.map((e) => `"${e.scenario}"`).join(', ')}`);
     if ((this.metrics['machine stalls waited out'] ?? 0) > 3) reasons.push(`browsers lost the network by themselves ${this.metrics['machine stalls waited out']} times`);
     return reasons.length ? reasons.join('; ') : null;
@@ -232,7 +254,7 @@ export class Run {
   #result(status, extra = {}) {
     const doubt = extra.error ?? this.doubts();
     const verdict = status === 'running' ? 'incomplete' : doubt ? 'inconclusive' : this.findings.length ? 'problems' : 'healthy';
-    return { verdict, status, why: doubt, seed: this.seed, startedAt: new Date(this.t0).toISOString(), seconds: Math.round(this.at()), checks: this.checks, findings: this.findings, skipped: this.skipped, testerErrors: this.testerErrors, freezes: this.freezes, metrics: this.metrics, ledger: this.ledger, ...extra };
+    return { verdict, status, why: doubt, seed: this.seed, startedAt: new Date(this.t0).toISOString(), seconds: Math.round(this.at()), checks: this.checks, findings: this.findings, skipped: this.skipped, testerErrors: this.testerErrors, unresponsive: this.unresponsive, freezes: this.freezes, metrics: this.metrics, ledger: this.ledger, ...extra };
   }
 
   /** Written after every check, so a run that is killed still leaves its evidence. */

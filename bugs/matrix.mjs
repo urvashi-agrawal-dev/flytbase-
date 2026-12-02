@@ -46,7 +46,7 @@ for (const [i, { bug }] of jobs.entries()) {
  */
 function outcome(bug, r, titles) {
   if (r.status !== 'finished') return 'not tested';
-  if (r.verdict === 'inconclusive') return /froze|slept|stall|did not come back|not everyone got in|setup failed/.test(r.why ?? '') ? 'infrastructure' : /tester itself/.test(r.why ?? '') ? 'tester failure' : 'inconclusive';
+  if (r.verdict === 'inconclusive') return /froze|slept|stall|stopped responding|did not come back|not everyone got in|setup failed/.test(r.why ?? '') ? 'infrastructure' : /tester itself/.test(r.why ?? '') ? 'tester failure' : 'inconclusive';
   if (!bug) return r.verdict === 'healthy' ? 'healthy' : 'false alarm?';
   return titles.some((t) => bug.expect.test(t)) ? 'detected' : 'missed';
 }

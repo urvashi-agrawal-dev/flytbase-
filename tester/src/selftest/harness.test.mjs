@@ -93,3 +93,27 @@ test('a frozen machine makes the run inconclusive', async () => {
   strictEqual(r.freezes.length, 1);
   strictEqual(r.verdict, 'inconclusive');
 });
+
+test('a timeout with responsive browsers is a finding, not a tester error', async () => {
+  const run = fresh();
+  await run.scenarioStep('s', '', async () => {
+    throw new Error('locator.click: Timeout 12000ms exceeded.');
+  });
+  const r = run.finish({});
+  strictEqual(r.findings.length, 1);
+  strictEqual(r.testerErrors.length, 0);
+});
+
+test('a timeout while a browser is not responding is put down to the machine', async () => {
+  const run = fresh();
+  run.users.set('Slow', { name: 'Slow', page: { isClosed: () => false }, online: async () => false });
+  await run.scenarioStep('s', '', async () => {
+    throw new Error('locator.click: Timeout 12000ms exceeded.');
+  });
+  run.users.clear();
+  const r = run.finish({});
+  strictEqual(r.findings.length, 0);
+  strictEqual(r.unresponsive.length, 1);
+  strictEqual(r.verdict, 'inconclusive');
+  ok(r.why.includes('stopped responding'));
+});
